@@ -1,0 +1,3770 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Per Scholas · Cohorte 2026-NCR-11 · Calendario Instruccional</title>
+  <meta name="description" content="Calendario Instruccional y Seguimiento Curricular · AI Enabled IT Support · Per Scholas · Cohorte 2026-NCR-11" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎓</text></svg>" />
+
+  <!-- Tailwind CSS (CDN) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- React 18 + ReactDOM 18 (UMD) -->
+  <script crossorigin src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js"></script>
+  <script crossorigin src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+  <!-- lucide-react espera el global "react" en minúsculas -->
+  <script>window.react = window.React;</script>
+  <script crossorigin src="https://cdn.jsdelivr.net/npm/lucide-react@0.577.0/dist/umd/lucide-react.min.js"></script>
+
+  <!-- Babel Standalone (compila el JSX en el navegador) -->
+  <script src="https://cdn.jsdelivr.net/npm/@babel/standalone@7.29.0/babel.min.js"></script>
+
+  <style>
+    html, body { margin: 0; background: #f1f5f9; }
+    #boot { font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: #475569;
+             display: flex; align-items: center; justify-content: center; min-height: 100vh; gap: 10px; font-size: 14px; }
+    #boot .dot { width: 10px; height: 10px; border-radius: 9999px; background: #2dd4bf; animation: pulse 1s infinite ease-in-out; }
+    @keyframes pulse { 0%,100% { opacity: .3; transform: scale(.8); } 50% { opacity: 1; transform: scale(1); } }
+  </style>
+</head>
+<body>
+  <div id="root"><div id="boot"><span class="dot"></span> Cargando calendario… / Loading calendar…</div></div>
+  <noscript>Esta aplicación necesita JavaScript. / This app requires JavaScript.</noscript>
+
+  <script type="text/babel" data-presets="react">
+/* ===== Globales de las librerías CDN (React 18 UMD + lucide-react UMD) ===== */
+const { useState, useEffect, useMemo, useCallback, useContext, createContext, useRef } = React;
+const {
+  CalendarDays,
+  LayoutGrid,
+  BookOpen,
+  BarChart3,
+  Download,
+  Printer,
+  Search,
+  CheckCircle2,
+  Circle,
+  X,
+  ChevronLeft,
+  ChevronRight,
+  StickyNote,
+  Sparkles,
+  RotateCcw,
+  Globe,
+  GraduationCap,
+  Users,
+  ClipboardCheck,
+  Plus,
+  Trash2,
+  ExternalLink,
+  FileText,
+  Sun,
+  Sunrise,
+  Filter,
+  Library,
+  ListChecks,
+  Activity,
+  Wand2,
+  Undo2,
+  Lock,
+  Unlock,
+  Eye,
+  Upload,
+  Copy
+} = LucideReact;
+
+
+/* =====================================================================
+   ⚙️ CONFIGURACIÓN PARA PUBLICAR (edita aquí y vuelve a publicar)
+   ---------------------------------------------------------------------
+   • INSTRUCTOR_PIN: PIN para activar el Modo Instructor.
+     Ojo: es un candado de conveniencia, no seguridad real (el código
+     publicado es legible). Evita que la clase cambie algo por accidente.
+   • PUBLISHED_STATE: lo que TODA la clase ve además del auto-completado
+     por fecha. Los cambios hechos en Modo Instructor se guardan solo en
+     tu navegador; para compartirlos usa el botón "Publicar configuración",
+     pega el bloque generado aquí y vuelve a publicar el Artifact.
+   • El cronograma (SCHEDULE), los módulos (MODULES_RAW), las sesiones PD
+     (PD_RAW) y las fechas clave (COHORT_START, COHORT_END, GRADUATION,
+     M154_DATES) están más abajo, cada uno en su propia sección.
+   ===================================================================== */
+const INSTRUCTOR_PIN = "2026";
+
+const PUBLISHED_STATE = {
+  manualDayOverrides: {}, // { "YYYY-MM-DD": true | false } → días marcados/desmarcados por el instructor
+  itemOverrides: {}, // { "mod|lesson|t0": true | false } → entregables marcados/desmarcados
+  m154: {}, // { "154.3–154.4": "2027-02-17" } → reasignaciones del Mod 154
+  stickers: {}, // { "YYYY-MM-DD": ["🔥", "🎯"] }
+  postits: {}, // { "YYYY-MM-DD": [{ id, text, color }] }
+  notes: {}, // { "YYYY-MM-DD": "Nota visible para la clase" }
+};
+
+/* =====================================================================
+   PERSISTENCIA SEGURA (localStorage con fallback en memoria)
+   ===================================================================== */
+const STORAGE_PREFIX = "perscholas-2026-ncr-11:v1:";
+const memoryStore = {};
+
+const safeStorage = {
+  get(key, fallback) {
+    const full = STORAGE_PREFIX + key;
+    try {
+      const raw = window.localStorage.getItem(full);
+      if (raw !== null && raw !== undefined) return JSON.parse(raw);
+    } catch (e) {
+      /* localStorage bloqueado (iframe sandbox) → memoria */
+    }
+    if (Object.prototype.hasOwnProperty.call(memoryStore, full)) return memoryStore[full];
+    return fallback;
+  },
+  set(key, value) {
+    const full = STORAGE_PREFIX + key;
+    memoryStore[full] = value;
+    try {
+      window.localStorage.setItem(full, JSON.stringify(value));
+    } catch (e) {
+      /* sin acceso: el valor queda en memoria (useState) */
+    }
+  },
+};
+
+function usePersistentState(key, initialValue) {
+  const [value, setValue] = useState(() => {
+    const init = typeof initialValue === "function" ? initialValue() : initialValue;
+    try {
+      return safeStorage.get(key, init);
+    } catch (e) {
+      return init;
+    }
+  });
+  useEffect(() => {
+    try {
+      safeStorage.set(key, value);
+    } catch (e) {
+      /* noop */
+    }
+  }, [key, value]);
+  return [value, setValue];
+}
+
+/* =====================================================================
+   FECHAS
+   ===================================================================== */
+const COHORT_START = "2026-12-07";
+const COHORT_END = "2027-04-06";
+const GRADUATION = "2027-04-06";
+
+const pad = (n) => String(n).padStart(2, "0");
+const toKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const parseKey = (k) => {
+  const [y, m, d] = k.split("-").map(Number);
+  return new Date(y, m - 1, d);
+};
+const addDaysKey = (k, n) => {
+  const d = parseKey(k);
+  d.setDate(d.getDate() + n);
+  return toKey(d);
+};
+const diffDays = (a, b) => Math.round((parseKey(b) - parseKey(a)) / 86400000);
+const locale = (lang) => (lang === "es" ? "es-ES" : "en-US");
+const fmt = (k, lang, opts) => {
+  try {
+    return parseKey(k).toLocaleDateString(locale(lang), opts);
+  } catch (e) {
+    return k;
+  }
+};
+const fmtShort = (k, lang) => fmt(k, lang, { day: "numeric", month: "short" });
+const fmtLong = (k, lang) => capitalize(fmt(k, lang, { weekday: "long", day: "numeric", month: "long", year: "numeric" }));
+const fmtWeekdayShort = (k, lang) => fmt(k, lang, { weekday: "short" });
+const capitalize = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+
+/* Fecha LOCAL real del dispositivo en formato YYYY-MM-DD.
+   Usa getFullYear(), getMonth() + 1 y getDate() (nunca toISOString) para evitar desfases UTC. */
+function getTodayISO() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+/* Contexto con la fecha real de HOY y el siguiente día lectivo (MAÑANA / próxima clase). */
+const DateContext = createContext({ today: getTodayISO(), next: null });
+
+/* Contexto de permisos: false = Vista de Clase (solo lectura), true = Modo Instructor. */
+const EditContext = createContext(false);
+
+const MONTHS = [
+  { key: "2026-12", y: 2026, m: 11 },
+  { key: "2027-01", y: 2027, m: 0 },
+  { key: "2027-02", y: 2027, m: 1 },
+  { key: "2027-03", y: 2027, m: 2 },
+  { key: "2027-04", y: 2027, m: 3 },
+];
+const monthName = (y, m, lang) => {
+  try {
+    return capitalize(new Date(y, m, 1).toLocaleDateString(locale(lang), { month: "long", year: "numeric" }));
+  } catch (e) {
+    return `${m + 1}/${y}`;
+  }
+};
+const WEEKDAYS = {
+  es: ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"],
+  en: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+};
+const WEEKDAYS_LONG = {
+  es: ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes"],
+  en: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+};
+
+/* =====================================================================
+   CATEGORÍAS (10)
+   ===================================================================== */
+const CAT_ORDER = [
+  "onboarding_ai",
+  "core1",
+  "core2",
+  "certprep",
+  "mod154",
+  "ad_cloud",
+  "itsm_capstone",
+  "pd",
+  "coursera",
+  "break",
+];
+const CATS = {
+  onboarding_ai: { es: "Onboarding e IA", en: "Onboarding & AI", note: "#FDE68A", strong: "#B45309", soft: "#FFFBEB" },
+  core1: { es: "Core 1 (A+)", en: "Core 1 (A+)", note: "#BAE6FD", strong: "#0369A1", soft: "#F0F9FF" },
+  core2: { es: "Core 2 (A+)", en: "Core 2 (A+)", note: "#DDD6FE", strong: "#6D28D9", soft: "#F5F3FF" },
+  certprep: { es: "Cert Prep y Exámenes", en: "Cert Prep & Exams", note: "#FDA4AF", strong: "#BE123C", soft: "#FFF1F2" },
+  mod154: { es: "Cisco Mod 154", en: "Cisco Mod 154", note: "#5EEAD4", strong: "#0F766E", soft: "#F0FDFA" },
+  ad_cloud: { es: "AD y Azure Cloud", en: "AD & Azure Cloud", note: "#C7D2FE", strong: "#4338CA", soft: "#EEF2FF" },
+  itsm_capstone: { es: "ITSM y Capstone", en: "ITSM & Capstone", note: "#F0ABFC", strong: "#A21CAF", soft: "#FDF4FF" },
+  pd: { es: "Desarrollo Profesional", en: "Professional Dev.", note: "#FDBA74", strong: "#C2410C", soft: "#FFF7ED" },
+  coursera: { es: "Coursera (Mod 201)", en: "Coursera (Mod 201)", note: "#A3E635", strong: "#4D7C0F", soft: "#F7FEE7" },
+  break: { es: "Feriados / Receso", en: "Holidays / Break", note: "#D9F99D", strong: "#64748B", soft: "#F8FAFC" },
+};
+
+/* =====================================================================
+   CRONOGRAMA MAESTRO — 87 días hábiles (Semanas 1 a 18)
+   [fecha, categoría, módulo, etiqueta]
+   ===================================================================== */
+const WB = { es: "Receso de Invierno", en: "Winter Break" };
+const WB_NOPD = { es: "Receso de Invierno (Sin PD)", en: "Winter Break (No PD)" };
+
+const SCHEDULE = [
+  // Semana 1
+  ["2026-12-07", "onboarding_ai", "002", "Mod 002 (1/5) Welcome & LMS"],
+  ["2026-12-08", "onboarding_ai", "002", "Mod 002 (2/5) Copilot, OneDrive, Word"],
+  ["2026-12-09", "onboarding_ai", "002", "Mod 002 (3/5) Excel & PowerPoint"],
+  ["2026-12-10", "onboarding_ai", "002", "Mod 002 (4/5) Business Comm."],
+  ["2026-12-11", "onboarding_ai", "002", "Mod 002 (5/5) Project Plan & Goals"],
+  // Semana 2
+  ["2026-12-14", "pd", "PD", { es: "PD #1 · Fortalezas y Marca Personal", en: "PD #1 · Strengths & Brand" }],
+  ["2026-12-15", "onboarding_ai", "935", "Mod 935 (1/2) AI Essentials 935.0–935.4"],
+  ["2026-12-16", "onboarding_ai", "935", "Mod 935 (2/2) AI Essentials 935.5–935.8"],
+  ["2026-12-17", "core1", "132", "Mod 132 (1/4) Core 1 HW 132.0–132.1"],
+  ["2026-12-18", "coursera", "201", "Mod 201 (1/5) Coursera: Tech Support Fund."],
+  // Semana 3 — Winter Break
+  ["2026-12-21", "break", null, WB_NOPD],
+  ["2026-12-22", "break", null, WB],
+  ["2026-12-23", "break", null, WB],
+  ["2026-12-24", "break", null, WB],
+  ["2026-12-25", "break", null, WB],
+  // Semana 4 — Winter Break
+  ["2026-12-28", "break", null, WB_NOPD],
+  ["2026-12-29", "break", null, WB],
+  ["2026-12-30", "break", null, WB],
+  ["2026-12-31", "break", null, WB],
+  ["2027-01-01", "break", null, { es: "Receso / Año Nuevo", en: "Winter Break / New Year's Day" }],
+  // Semana 5
+  ["2027-01-04", "pd", "PD", { es: "PD #2 · Storytelling Profesional", en: "PD #2 · Storytelling" }],
+  ["2027-01-05", "core1", "132", "Mod 132 (2/4) 132.2 Motherboards"],
+  ["2027-01-06", "core1", "132", "Mod 132 (3/4) 132.3 System Devices"],
+  ["2027-01-07", "core1", "132", "Mod 132 (4/4) 132.4–132.5 HW & AI"],
+  ["2027-01-08", "coursera", "201", "Mod 201 (2/5) Coursera: Bits & Bytes"],
+  // Semana 6
+  ["2027-01-11", "pd", "PD", { es: "PD #3 · Presencia Ejecutiva", en: "PD #3 · Executive Presence" }],
+  ["2027-01-12", "core1", "133", "Mod 133 (1/4) 133.0 & 133.5 Networking"],
+  ["2027-01-13", "core1", "133", "Mod 133 (2/4) 133.6 Addressing"],
+  ["2027-01-14", "core1", "133", "Mod 133 (3/4) 133.7 Network Svcs"],
+  ["2027-01-15", "coursera", "201", "Mod 201 (3/5) Coursera: OS Power User"],
+  // Semana 7
+  ["2027-01-18", "break", null, { es: "Día de MLK Jr. (Sin PD)", en: "MLK Jr. Day (No PD)" }],
+  ["2027-01-19", "core1", "133", "Mod 133 (4/4) 133.8–133.9 Cloud & AI"],
+  ["2027-01-20", "core1", "134", "Mod 134 (1/2) 134.0 & 134.9 Mobile"],
+  ["2027-01-21", "core1", "134", "Mod 134 (2/2) 134.10–134.11 Print & AI"],
+  ["2027-01-22", "coursera", "201", "Mod 201 (4/5) Coursera: SysAdmin & Infra"],
+  // Semana 8
+  ["2027-01-25", "pd", "PD", { es: "PD #4 · Entrevistas y JRA", en: "PD #4 · Interview & JRA" }],
+  ["2027-01-26", "core2", "135", "Mod 135 (1/6) 135.0 & 135.11 Support"],
+  ["2027-01-27", "core2", "135", "Mod 135 (2/6) 135.12 Config Win"],
+  ["2027-01-28", "core2", "135", "Mod 135 (3/6) 135.13 Manage Win"],
+  ["2027-01-29", "coursera", "201", "Mod 201 (5/5) IT Security, AI Job Search & Upload"],
+  // Semana 9
+  ["2027-02-01", "pd", "PD", { es: "PD #5 · Entrevistas Informativas", en: "PD #5 · Informational Int." }],
+  ["2027-02-02", "core2", "135", "Mod 135 (4/6) 135.14 Support Win"],
+  ["2027-02-03", "core2", "135", "Mod 135 (5/6) 135.15 Secure Win"],
+  ["2027-02-04", "core2", "135", "Mod 135 (6/6) 135.16–135.18 OS/Linux/AI"],
+  ["2027-02-05", "core2", "136", "Mod 136 (1/4) 136.0 & 136.18 SOHO Sec"],
+  // Semana 10
+  ["2027-02-08", "pd", "PD", { es: "PD #6 · Dinámicas Laborales y Onboarding", en: "PD #6 · Workplace & Onboard" }],
+  ["2027-02-09", "core2", "136", "Mod 136 (2/4) 136.19 Security Settings"],
+  ["2027-02-10", "core2", "136", "Mod 136 (3/4) 136.20–136.21 Mobile/Data"],
+  ["2027-02-11", "core2", "136", "Mod 136 (4/4) 136.22–136.23 Ops & AI"],
+  ["2027-02-12", "mod154", "154", "Mod 154 (1/5) Cisco ESec 154.0–154.2"],
+  // Semana 11
+  ["2027-02-15", "break", null, { es: "Día de los Presidentes (Sin PD)", en: "Presidents' Day (No PD)" }],
+  ["2027-02-16", "mod154", "154", "Mod 154 (2/5) 154.3–154.4 (5 GLABs)"],
+  ["2027-02-17", "mod154", "154", "Mod 154 (3/5) 154.5–154.6 Wireless/ACL"],
+  ["2027-02-18", "mod154", "154", "Mod 154 (4/5) 154.7–154.8 Win/Linux"],
+  ["2027-02-19", "mod154", "154", "Mod 154 (5/5) 154.9–154.10 POC & Final"],
+  // Semana 12
+  ["2027-02-22", "pd", "PD", { es: "PD #7 (Final) · Currículum, LinkedIn y Mock", en: "PD #7 (Final) Resume/Mock" }],
+  ["2027-02-23", "ad_cloud", "111", "Mod 111 (1/2) Active Directory & GPOs"],
+  ["2027-02-24", "ad_cloud", "111", "Mod 111 (2/2) SBA 111, Azure & Entra ID"],
+  ["2027-02-25", "ad_cloud", "160", "Mod 160 (1/2) Azure Fundamentals"],
+  ["2027-02-26", "ad_cloud", "160", "Mod 160 (2/2) Azure Compute"],
+  // Semana 13
+  ["2027-03-01", "certprep", "137", "Mod 137.1 Domain 1.0 + PE1"],
+  ["2027-03-02", "certprep", "137", "Mod 137.2 Domain 2.0 + PE2"],
+  ["2027-03-03", "certprep", "137", "Mod 137.3 Domain 3.0 + PE3"],
+  ["2027-03-04", "certprep", "137", "Mod 137.4 Domain 4.0 + PE4"],
+  ["2027-03-05", "certprep", "137", "Mod 137.5 Domain 5.0 + PE5"],
+  // Semana 14 — Exam Window 220-1201
+  ["2027-03-08", "certprep", "137", { es: "Ventana de Examen 220-1201 (1/5)", en: "220-1201 Exam Window (1/5)" }],
+  ["2027-03-09", "certprep", "137", { es: "Ventana de Examen 220-1201 (2/5)", en: "220-1201 Exam Window (2/5)" }],
+  ["2027-03-10", "certprep", "137", { es: "Ventana de Examen 220-1201 (3/5)", en: "220-1201 Exam Window (3/5)" }],
+  ["2027-03-11", "certprep", "137", { es: "Ventana de Examen 220-1201 (4/5)", en: "220-1201 Exam Window (4/5)" }],
+  ["2027-03-12", "certprep", "137", { es: "Ventana de Examen 220-1201 (5/5) + POC 137.6.1", en: "220-1201 Exam Window (5/5) + POC 137.6.1" }],
+  // Semana 15
+  ["2027-03-15", "certprep", "138", "Mod 138.1 Domain 1.0 + PE1"],
+  ["2027-03-16", "certprep", "138", "Mod 138.2 Domain 2.0 + PE2"],
+  ["2027-03-17", "certprep", "138", "Mod 138.3 Domain 3.0 + PE3"],
+  ["2027-03-18", "certprep", "138", "Mod 138.4 Domain 4.0 + PE4"],
+  ["2027-03-19", "certprep", "138", "Mod 138.5 PE5 & Quals 1–2"],
+  // Semana 16 — Exam Window 220-1202
+  ["2027-03-22", "certprep", "138", { es: "Ventana de Examen 220-1202 (1/5)", en: "220-1202 Exam Window (1/5)" }],
+  ["2027-03-23", "certprep", "138", { es: "Ventana de Examen 220-1202 (2/5)", en: "220-1202 Exam Window (2/5)" }],
+  ["2027-03-24", "certprep", "138", { es: "Ventana de Examen 220-1202 (3/5)", en: "220-1202 Exam Window (3/5)" }],
+  ["2027-03-25", "certprep", "138", { es: "Ventana de Examen 220-1202 (4/5)", en: "220-1202 Exam Window (4/5)" }],
+  ["2027-03-26", "certprep", "138", { es: "Ventana de Examen 220-1202 (5/5) + POC 138.5.1", en: "220-1202 Exam Window (5/5) + POC 138.5.1" }],
+  // Semana 17
+  ["2027-03-29", "itsm_capstone", "909", "Mod 909 (1/2) Welcome SN"],
+  ["2027-03-30", "itsm_capstone", "909", "Mod 909 (2/2) ITSM Fundamentals"],
+  ["2027-03-31", "itsm_capstone", "129", "Mod 129 (1/4) Tech Writing"],
+  ["2027-04-01", "itsm_capstone", "129", "Mod 129 (2/4) Capstone Build"],
+  ["2027-04-02", "itsm_capstone", "129", "Mod 129 (3/4) Submission & Rehearsal"],
+  // Semana 18
+  ["2027-04-05", "itsm_capstone", "129", "Mod 129 (4/4) Presentations & Make-ups"],
+  ["2027-04-06", "itsm_capstone", "GRAD", { es: "¡Graduación — Cohorte 2026-NCR-11!", en: "Graduation — Cohort 2026-NCR-11!" }],
+];
+
+const SCHEDULE_MAP = {};
+SCHEDULE.forEach(([date, cat, mod, label], index) => {
+  SCHEDULE_MAP[date] = { date, cat, mod, label, index, holiday: cat === "break" };
+});
+const ALL_DATES = SCHEDULE.map((r) => r[0]);
+
+const WINTER_BREAK_DATES = [
+  "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25",
+  "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01",
+];
+const WINTER_LETTERS = {
+  es: ["V", "A", "C", "A", "C", "I", "O", "N", "E", "S"],
+  en: ["W", "I", "N", "T", "E", "R", "B", "R", "E", "A/K"],
+};
+
+const M154_DATES = ["2027-02-12", "2027-02-16", "2027-02-17", "2027-02-18", "2027-02-19"];
+
+/* =====================================================================
+   CONTENIDO DE LOS 15 MÓDULOS LMS + PD
+   ===================================================================== */
+const MODULES_RAW = [
+  {
+    code: "002",
+    cat: "onboarding_ai",
+    platform: "Canvas",
+    name: { es: "Onboarding y Preparación Laboral", en: "Onboarding & Workplace Readiness" },
+    lessons: [
+      {
+        id: "002.L1-2",
+        date: "2026-12-07",
+        title: "Lessons 1–2 · Welcome, LMS Onboarding & Grading Policy",
+        tasks: ["Welcome to Per Scholas & Cohort Orientation", "LMS Onboarding (Canvas Tour & Profile)", "Review Lab Process Guide"],
+        evals: ["Grading Policy Acknowledgment"],
+        res: ["Grading Policy", "Lab Process Guide", "Canvas Student Guide"],
+      },
+      {
+        id: "002.L3a",
+        date: "2026-12-08",
+        title: "Lesson 3 · Microsoft 365 Copilot, OneDrive & Word",
+        tasks: ["POC Microsoft 365 Copilot", "GLAB Account Setup", "GLAB OneDrive", "GLAB Word"],
+        evals: [],
+        res: ["Microsoft 365 Copilot Quick Start"],
+      },
+      {
+        id: "002.L3b",
+        date: "2026-12-09",
+        title: "Lesson 3 · Excel & PowerPoint",
+        tasks: ["GLAB Excel", "GLAB PowerPoint"],
+        evals: [],
+        res: ["Microsoft 365 Apps Reference"],
+      },
+      {
+        id: "002.L4",
+        date: "2026-12-10",
+        title: "Lesson 4 · Business Communication",
+        tasks: ["POC Compelling Reports", "POC Engaging Stakeholders", "GLAB Professional Communications"],
+        evals: [],
+        res: ["Business Communication Guide"],
+      },
+      {
+        id: "002.L5-6",
+        date: "2026-12-11",
+        title: "Lessons 5–6 · Project Plan & Goals",
+        tasks: ["GLAB Creating a Project Plan"],
+        evals: ["Module 002 Exit Feedback", "Module 002 Credential"],
+        res: ["Project Plan Template"],
+      },
+    ],
+  },
+  {
+    code: "935",
+    cat: "onboarding_ai",
+    platform: "Canvas",
+    name: { es: "Fundamentos de IA (AI Essentials)", en: "AI Essentials" },
+    lessons: [
+      {
+        id: "935.0–935.4",
+        date: "2026-12-15",
+        title: "Kickoff, Intro to AI, Productivity, Art of Prompting & Responsible AI",
+        tasks: ["935.0 Module Kickoff", "935.1 Introduction to AI", "935.2 Maximize Productivity with AI", "935.3 The Art of Prompting", "935.4 Use AI Responsibly"],
+        evals: [],
+        res: ["Workplace Simulation Guides"],
+      },
+      {
+        id: "935.5–935.8",
+        date: "2026-12-16",
+        title: "AI Essentials Badge, Discussion, SBA & Generative AI in IT Support",
+        tasks: ["POC 935.5.1 AI Essentials Badge", "Discussion 935.6.1", "935.8 Generative AI in IT Support & Cybersecurity"],
+        evals: ["SBA 935.7.1", "Module 935 Exit Feedback", "Module 935 Credential"],
+        res: ["Generative AI in IT Support Reading"],
+      },
+    ],
+  },
+  {
+    code: "132",
+    cat: "core1",
+    platform: "Canvas · TestOut",
+    name: { es: "CompTIA A+ Core 1 · Hardware", en: "CompTIA A+ Core 1 · Hardware" },
+    lessons: [
+      {
+        id: "132.0–132.1",
+        date: "2026-12-17",
+        title: "Course Intro & PC Building",
+        tasks: ["GLAB 132.1.1 PC Building Simulator"],
+        evals: ["Quiz 132.1.4"],
+        res: ["Core 1 Exam Objectives", "TestOut Lab Access"],
+      },
+      {
+        id: "132.2",
+        date: "2027-01-05",
+        title: "Motherboards, Peripherals & Displays",
+        tasks: [
+          "Lab 132.2.1.2 · Connect USB Devices",
+          "Lab · Set Up a Desktop Computer",
+          "Lab · Install a Motherboard",
+          "Lab · Install a Video Card",
+          "Lab · Configure Dual Monitors",
+          "Lab 132.2.4 · Connect A/V Devices",
+        ],
+        evals: ["Quiz 132.2.6"],
+        res: ["Lesson 132.2 Videos & Readings"],
+      },
+      {
+        id: "132.3",
+        date: "2027-01-06",
+        title: "System Devices",
+        tasks: ["Labs 132.3.1.2 – 132.3.3.7 · System Devices", "Challenge Lab 132.3.5"],
+        evals: ["Lesson Reviews 132.3", "Quiz 132.3.7"],
+        res: ["Lesson 132.3 Videos & Readings"],
+      },
+      {
+        id: "132.4–132.5",
+        date: "2027-01-07",
+        title: "Hardware Troubleshooting & AI as a Hardware Expert",
+        tasks: [
+          "Lab 132.4.1.2 · BIOS/UEFI Settings",
+          "Lab · Enable TPM",
+          "Lab · Power Supply",
+          "Lab · Boot Troubleshooting",
+          "Lab · GPU Troubleshooting",
+          "Lab 132.4.5 · Hardware Tickets",
+          "Activity 132.5.1 · AI as a Hardware Expert",
+        ],
+        evals: ["Quiz 132.4.7", "Checkpoint Review 132.4.8", "Module 132 Credential"],
+        res: ["Troubleshooting Methodology Reference"],
+      },
+    ],
+  },
+  {
+    code: "201",
+    cat: "coursera",
+    platform: "Coursera",
+    name: { es: "Google IT Support en Coursera (5 viernes · 6 cursos)", en: "Google IT Support Training on Coursera (5 Fridays · 6 courses)" },
+    lessons: [
+      {
+        id: "201.1",
+        date: "2026-12-18",
+        title: "Course 1/6 · Technical Support Fundamentals",
+        tasks: ["Course 1: Technical Support Fundamentals", "POC 201.1"],
+        evals: [],
+        res: ["Self Study Guidelines", "Coursera Learner Access"],
+      },
+      {
+        id: "201.2",
+        date: "2027-01-08",
+        title: "Course 2/6 · The Bits and Bytes of Computer Networking",
+        tasks: ["Course 2: The Bits and Bytes of Computer Networking", "POC 201.2"],
+        evals: [],
+        res: ["Self Study Guidelines"],
+      },
+      {
+        id: "201.3",
+        date: "2027-01-15",
+        title: "Course 3/6 · Operating Systems and You: Becoming a Power User",
+        tasks: ["Course 3: Operating Systems and You: Becoming a Power User", "POC 201.3"],
+        evals: [],
+        res: ["Self Study Guidelines"],
+      },
+      {
+        id: "201.4",
+        date: "2027-01-22",
+        title: "Course 4/6 · System Administration and IT Infrastructure Services",
+        tasks: ["Course 4: System Administration and IT Infrastructure Services", "POC 201.4"],
+        evals: [],
+        res: ["Self Study Guidelines"],
+      },
+      {
+        id: "201.5–201.6",
+        date: "2027-01-29",
+        title: "Course 5/6 IT Security + Course 6/6 Accelerate Your Job Search with AI",
+        tasks: [
+          "Course 5: IT Security: Defense against the digital dark arts",
+          "POC 201.5",
+          "Course 6: Accelerate Your Job Search with AI",
+          "POC 201.6 - Upload Your Completed Courses",
+        ],
+        evals: ["Module 201 Exit Feedback"],
+        res: ["Self Study Guidelines", "Google Career Certificate Badge Guide"],
+      },
+    ],
+  },
+  {
+    code: "133",
+    cat: "core1",
+    platform: "Canvas · TestOut",
+    name: { es: "Core 1 · Redes, Virtualización y Nube", en: "Core 1 · Networking, Virtualization & Cloud" },
+    lessons: [
+      {
+        id: "133.0 & 133.5",
+        date: "2027-01-12",
+        title: "Networking",
+        tasks: ["Labs 133.5.2.2 – 133.5.4.14 · Networking", "Activities 133.5.3.3 – 133.5.3.12"],
+        evals: ["Quiz 133.5.6"],
+        res: ["Lesson 133.5 Videos & Readings"],
+      },
+      {
+        id: "133.6",
+        date: "2027-01-13",
+        title: "Network Addressing",
+        tasks: ["Labs 133.6.1.4 – 133.6.2.7 · Addressing", "Challenge Lab 133.6.5"],
+        evals: ["Quiz 133.6.7"],
+        res: ["Subnetting Cheat Sheet"],
+      },
+      {
+        id: "133.7",
+        date: "2027-01-14",
+        title: "Network Services",
+        tasks: ["Labs 133.7.2.2 – 133.7.4 · Network Services"],
+        evals: ["Quiz 133.7.6", "Checkpoint Review 133.7.7"],
+        res: ["Ports & Protocols Reference"],
+      },
+      {
+        id: "133.8–133.9",
+        date: "2027-01-19",
+        title: "Virtualization, Cloud & AI",
+        tasks: [
+          "Lab 133.8.1.3 · Virtualization",
+          "Lab · Virtual Hard Disks (VHDs)",
+          "Lab · Azure Portal",
+          "Lab 133.8.2.6 · IaaS Virtual Machines",
+          "Activity 133.9.1 · AI",
+        ],
+        evals: ["Quiz 133.8.4", "Module 133 Credential"],
+        res: ["Azure Free Account Guide"],
+      },
+    ],
+  },
+  {
+    code: "134",
+    cat: "core1",
+    platform: "Canvas · TestOut",
+    name: { es: "Core 1 · Dispositivos Móviles e Impresión", en: "Core 1 · Mobile & Print Devices" },
+    lessons: [
+      {
+        id: "134.0 & 134.9",
+        date: "2027-01-20",
+        title: "Mobile Devices",
+        tasks: ["Lab 134.9.1.4 · Mobile Devices", "Activity 134.9.4.3", "Challenge Lab 134.9.5"],
+        evals: ["Quiz 134.9.7"],
+        res: ["Lesson 134.9 Videos & Readings"],
+      },
+      {
+        id: "134.10–134.11",
+        date: "2027-01-21",
+        title: "Print Devices & AI",
+        tasks: [
+          "Lab 134.10.1.4 · Install a Printer",
+          "Lab · Network Printing",
+          "Lab · Replace Fuser",
+          "Lab · Replace Toner",
+          "Lab · Clear Paper Jam",
+          "Lab 134.10.4 · Printer Tickets",
+          "Activity 134.11.1 · AI",
+        ],
+        evals: ["Quiz 134.10.6", "Checkpoint 134.10.7", "Module 134 Credential"],
+        res: ["Printer Troubleshooting Reference"],
+      },
+    ],
+  },
+  {
+    code: "135",
+    cat: "core2",
+    platform: "Canvas · TestOut",
+    name: { es: "Core 2 · SO y Solución de Problemas de Software", en: "Core 2 · OS & Software Troubleshooting" },
+    lessons: [
+      {
+        id: "135.0 & 135.11",
+        date: "2027-01-26",
+        title: "Support Procedures",
+        tasks: ["135.0 Module Intro", "Labs 135.11 · Support Procedures"],
+        evals: ["Lesson Review 135.11"],
+        res: ["Core 2 Exam Objectives"],
+      },
+      {
+        id: "135.12",
+        date: "2027-01-27",
+        title: "Configuring Windows",
+        tasks: ["Labs 135.12 · Configuring Windows"],
+        evals: ["Lesson Review 135.12"],
+        res: ["Windows Settings & Control Panel Reference"],
+      },
+      {
+        id: "135.13",
+        date: "2027-01-28",
+        title: "Managing Windows",
+        tasks: ["Labs 135.13 · Managing Windows"],
+        evals: ["Lesson Review 135.13"],
+        res: ["Windows Admin Tools Reference"],
+      },
+      {
+        id: "135.14",
+        date: "2027-02-02",
+        title: "Supporting Windows",
+        tasks: ["Labs 135.14 · Supporting Windows"],
+        evals: ["Lesson Review 135.14", "Checkpoint 135.14.9"],
+        res: ["Windows Troubleshooting Reference"],
+      },
+      {
+        id: "135.15",
+        date: "2027-02-03",
+        title: "Securing Windows",
+        tasks: ["Labs 135.15 · Securing Windows"],
+        evals: ["Lesson Review 135.15"],
+        res: ["Windows Security Baseline"],
+      },
+      {
+        id: "135.16–135.18",
+        date: "2027-02-04",
+        title: "Installing OS, Supporting Other OS (Linux) & AI Log Analysis",
+        tasks: ["Labs 135.16 · Installing Operating Systems", "Labs 135.17 · Supporting Other OS (Linux)", "Activity 135.18.1 · AI Log Analysis"],
+        evals: ["Checkpoint 135.17.7", "Module 135 Credential"],
+        res: ["Linux Command Cheat Sheet"],
+      },
+    ],
+  },
+  {
+    code: "136",
+    cat: "core2",
+    platform: "Canvas · TestOut",
+    name: { es: "Core 2 · Seguridad y Procedimientos Operativos", en: "Core 2 · Security & Operational Procedures" },
+    lessons: [
+      {
+        id: "136.0 & 136.18",
+        date: "2027-02-05",
+        title: "SOHO Network Security",
+        tasks: ["136.0 Module Intro", "Labs 136.18 · SOHO Network Security"],
+        evals: ["Lesson Review 136.18"],
+        res: ["SOHO Router Hardening Checklist"],
+      },
+      {
+        id: "136.19",
+        date: "2027-02-09",
+        title: "Managing Security Settings",
+        tasks: ["Labs 136.19 · Managing Security Settings"],
+        evals: ["Lesson Review 136.19"],
+        res: ["Security Settings Reference"],
+      },
+      {
+        id: "136.20–136.21",
+        date: "2027-02-10",
+        title: "Mobile Software & Data Security",
+        tasks: ["Labs 136.20 · Mobile Software", "Labs 136.21 · Data Security"],
+        evals: ["Checkpoint 136.20.6"],
+        res: ["Data Destruction Methods Reference"],
+      },
+      {
+        id: "136.22–136.23",
+        date: "2027-02-11",
+        title: "Operational Procedures & AI Security Simulation",
+        tasks: ["Labs 136.22 · Operational Procedures", "Activity 136.23.1 · AI Security Simulation"],
+        evals: ["Checkpoint 136.22.6", "Module 136 Credential"],
+        res: ["Change Management & Documentation Guide"],
+      },
+    ],
+  },
+  {
+    code: "154",
+    cat: "mod154",
+    platform: "Cisco NetAcad",
+    name: { es: "Cisco Endpoint Security (NetAcad)", en: "Cisco Endpoint Security (NetAcad)" },
+    lessons: [
+      {
+        id: "154.0–154.2",
+        date: "2027-02-12",
+        title: "Network Security Foundations (Packet Tracer)",
+        tasks: ["GLAB 154.1.1 · Packet Tracer", "GLAB 154.2.1 · Packet Tracer"],
+        evals: ["Quiz 1.6", "Quiz 2.5"],
+        res: ["NetAcad Course Access", "Packet Tracer Install Guide"],
+      },
+      {
+        id: "154.3–154.4",
+        date: "2027-02-16",
+        title: "Attacks & Threat Mitigation (5 GLABs)",
+        tasks: ["GLAB 154.4.1 · DNS", "GLAB 154.4.2 · VM", "GLAB 154.4.3 · MySQL", "GLAB 154.4.4 · Logs", "GLAB 154.4.5 · Mitigation"],
+        evals: ["Quiz 3.4", "Quiz 4.4"],
+        res: ["Lab VM Setup Guide"],
+      },
+      {
+        id: "154.5–154.6",
+        date: "2027-02-17",
+        title: "Wireless Security & Access Control Lists",
+        tasks: ["Packet Tracer 154.5.1 · Wireless", "Packet Tracer 154.5.2 · Wireless", "Packet Tracer 154.6.1 · ACL"],
+        evals: ["Quiz 5.4", "Quiz 6.3", "Checkpoint Exam"],
+        res: ["ACL Syntax Reference"],
+      },
+      {
+        id: "154.7–154.8",
+        date: "2027-02-18",
+        title: "Windows OS & Linux Overview",
+        tasks: [
+          "Lab 154.7.1 · Windows OS",
+          "Lab 154.7.2 · Windows OS",
+          "Lab 154.7.3 · Windows OS",
+          "Lab 154.7.4 · Windows OS",
+          "Lab 154.7.5 · Windows OS",
+          "Lab 154.8.1 · Linux Overview",
+          "Lab 154.8.2 · Linux Overview",
+          "Lab 154.8.3 · Linux Overview",
+          "Lab 154.8.4 · Linux Overview",
+          "Lab 154.8.5 · Linux Overview",
+          "Lab 154.8.6 · Linux Overview",
+          "Lab 154.8.7 · Linux Overview",
+        ],
+        evals: ["Quiz 7.5", "Quiz 8.8"],
+        res: ["Windows & Linux Command Reference"],
+      },
+      {
+        id: "154.9–154.10",
+        date: "2027-02-19",
+        title: "Endpoint Protection, Integrity & Encryption + Final",
+        tasks: [
+          "Lab 154.9.1 · Endpoint Protection",
+          "Lab 154.9.2 · Endpoint Protection",
+          "Lab 154.9.3 · Endpoint Protection",
+          "Lab 154.9.4 · Endpoint Protection",
+          "Packet Tracer 154.10.1 · Integrity & Encryption",
+          "Packet Tracer 154.10.2 · Integrity & Encryption",
+          "Packet Tracer 154.10.3 · Integrity & Encryption",
+          "Packet Tracer 154.10.4 · Integrity & Encryption",
+          "POC 154",
+        ],
+        evals: ["Quiz 9.5", "Quiz 10.4", "Checkpoint Exam", "Endpoint Security (ESec) Final Exam", "Module 154 Credential"],
+        res: ["ESec Final Exam Study Guide"],
+      },
+    ],
+  },
+  {
+    code: "111",
+    cat: "ad_cloud",
+    platform: "Canvas · Azure",
+    name: { es: "Active Directory y Microsoft Entra ID", en: "Active Directory & Microsoft Entra ID" },
+    lessons: [
+      {
+        id: "111.1–111.2",
+        date: "2027-02-23",
+        title: "Active Directory & Group Policy Objects",
+        tasks: [
+          "GLAB 111.1.1",
+          "GLAB 111.1.2",
+          "GLAB 111.2.1",
+          "GLAB 111.2.2",
+          "GLAB 111.2.3",
+          "GLAB 111.2.4",
+          "GLAB 111.2.5",
+          "GLAB 111.2.6",
+          "GLAB 111.2.7",
+        ],
+        evals: [],
+        res: ["VLINK · Active Directory Overview", "ELINK · Group Policy Reference"],
+      },
+      {
+        id: "111.3–111.4",
+        date: "2027-02-24",
+        title: "SBA 111, Azure Fundamentals & Microsoft Entra ID",
+        tasks: ["POC 111.3 Azure Fundamentals", "POC 111.4 Entra ID"],
+        evals: ["SBA 111", "Module 111 Credential"],
+        res: ["VLINK · Azure Fundamentals", "ELINK · Microsoft Entra ID Docs"],
+      },
+    ],
+  },
+  {
+    code: "160",
+    cat: "ad_cloud",
+    platform: "Canvas · Microsoft Learn",
+    name: { es: "Tecnologías Cloud: Azure Fundamentals", en: "Cloud Technologies: Azure Fundamentals" },
+    lessons: [
+      {
+        id: "160.0–160.1",
+        date: "2027-02-25",
+        title: "Azure Fundamentals",
+        tasks: ["160.0 Module Intro", "POC 160.1"],
+        evals: [],
+        res: ["Microsoft Learn · Azure Fundamentals Path"],
+      },
+      {
+        id: "160.2",
+        date: "2027-02-26",
+        title: "Azure Compute",
+        tasks: ["POC 160.2"],
+        evals: ["Module 160 Exit Feedback", "Module 160 Credential"],
+        res: ["Microsoft Learn · Azure Compute Services"],
+      },
+    ],
+  },
+  {
+    code: "137",
+    cat: "certprep",
+    platform: "Canvas · CompTIA",
+    name: { es: "A+ 220-1201 Core 1 · Prep + Ventana de Examen (semana completa)", en: "A+ 220-1201 Core 1 · Prep + Full-Week Exam Window" },
+    lessons: [
+      {
+        id: "137.1",
+        date: "2027-03-01",
+        title: "Domain 1.0 Mobile Devices + Practice Exam 1",
+        tasks: ["Pre-work · Core 1 Exam Objectives Review", "ACT 137.1.1"],
+        evals: ["Quiz 137.1.1 · Practice Exam 1"],
+        res: ["CompTIA A+ 220-1201 Exam Objectives"],
+      },
+      {
+        id: "137.2",
+        date: "2027-03-02",
+        title: "Domain 2.0 Networking + Practice Exam 2",
+        tasks: ["ACT 137.2.1"],
+        evals: ["Quiz 137.2.1 · Practice Exam 2"],
+        res: [],
+      },
+      {
+        id: "137.3",
+        date: "2027-03-03",
+        title: "Domain 3.0 Hardware + Practice Exam 3",
+        tasks: ["ACT 137.3.1"],
+        evals: ["Quiz 137.3.1 · Practice Exam 3"],
+        res: [],
+      },
+      {
+        id: "137.4",
+        date: "2027-03-04",
+        title: "Domain 4.0 Virtualization & Cloud Computing + Practice Exam 4",
+        tasks: ["ACT 137.4.1"],
+        evals: ["Quiz 137.4.1 · Practice Exam 4"],
+        res: [],
+      },
+      {
+        id: "137.5",
+        date: "2027-03-05",
+        title: "Domain 5.0 Hardware & Network Troubleshooting + Practice Exam 5",
+        tasks: ["ACT 137.5.1"],
+        evals: ["Quiz 137.5.1 · Practice Exam 5"],
+        res: [],
+      },
+      {
+        id: "137.6 · EW 1/5",
+        date: "2027-03-08",
+        title: "Exam Window 1/5 · Qualification Exams",
+        tasks: [],
+        evals: ["Quiz 137.6.1 · Qualification Exams 1 & 2"],
+        res: ["Exam Window Guidelines"],
+      },
+      {
+        id: "137.6 · EW 2/5",
+        date: "2027-03-09",
+        title: "Exam Window 2/5 · Voucher Verification",
+        tasks: ["Request Core 1 Voucher"],
+        evals: ["VQuiz 137.6.1"],
+        res: ["Pearson VUE OnVUE Setup Guide"],
+      },
+      {
+        id: "137.6 · EW 3/5",
+        date: "2027-03-10",
+        title: "Exam Window 3/5 · Dedicated Study & PBQs",
+        tasks: ["Dedicated Study Block · Core 1", "PBQ Practice Set · Core 1"],
+        evals: [],
+        res: ["PBQ Strategy Guide"],
+      },
+      {
+        id: "137.6 · EW 4/5",
+        date: "2027-03-11",
+        title: "Exam Window 4/5 · Final Review & Exam Scheduling",
+        tasks: ["Weak-Domain Review · Core 1", "Schedule Official 220-1201 Exam"],
+        evals: [],
+        res: ["Exam Day Checklist"],
+      },
+      {
+        id: "137.6 · EW 5/5",
+        date: "2027-03-12",
+        title: "Exam Window 5/5 · Official 220-1201 Exam & POC",
+        tasks: ["Official CompTIA A+ 220-1201 Exam", "POC 137.6.1"],
+        evals: ["Module 137 Credential"],
+        res: [],
+      },
+    ],
+  },
+  {
+    code: "138",
+    cat: "certprep",
+    platform: "Canvas · CompTIA",
+    name: { es: "A+ 220-1202 Core 2 · Prep + Ventana de Examen (semana completa)", en: "A+ 220-1202 Core 2 · Prep + Full-Week Exam Window" },
+    lessons: [
+      {
+        id: "138.1",
+        date: "2027-03-15",
+        title: "Domain 1.0 Operating Systems + Practice Exam 1",
+        tasks: ["ACT 138.1.1"],
+        evals: ["Quiz 138.1.1 · Practice Exam 1"],
+        res: ["CompTIA A+ 220-1202 Exam Objectives"],
+      },
+      {
+        id: "138.2",
+        date: "2027-03-16",
+        title: "Domain 2.0 Security + Practice Exam 2",
+        tasks: ["ACT 138.2.1"],
+        evals: ["Quiz 138.2.1 · Practice Exam 2"],
+        res: [],
+      },
+      {
+        id: "138.3",
+        date: "2027-03-17",
+        title: "Domain 3.0 Software Troubleshooting + Practice Exam 3",
+        tasks: ["ACT 138.3.1"],
+        evals: ["Quiz 138.3.1 · Practice Exam 3"],
+        res: [],
+      },
+      {
+        id: "138.4",
+        date: "2027-03-18",
+        title: "Domain 4.0 Operational Procedures + Practice Exam 4",
+        tasks: ["ACT 138.4.1"],
+        evals: ["Quiz 138.4.1 · Practice Exam 4"],
+        res: [],
+      },
+      {
+        id: "138.5",
+        date: "2027-03-19",
+        title: "Practice Exam 5 & Qualification Exams 1–2",
+        tasks: [],
+        evals: ["Quiz 138.5.1 · Practice Exam 5", "Quiz 138.5.2 · Qualification Exam 1", "Quiz 138.5.3 · Qualification Exam 2"],
+        res: [],
+      },
+      {
+        id: "138.6 · EW 1/5",
+        date: "2027-03-22",
+        title: "Exam Window 1/5 · Readiness Verification",
+        tasks: [],
+        evals: ["VQuiz 138.5.1 · Readiness Verification"],
+        res: ["Exam Window Guidelines"],
+      },
+      {
+        id: "138.6 · EW 2/5",
+        date: "2027-03-23",
+        title: "Exam Window 2/5 · Core 2 Voucher & Retake Code",
+        tasks: ["Request Core 2 Voucher", "Confirm Retake Code"],
+        evals: [],
+        res: ["Pearson VUE OnVUE Setup Guide"],
+      },
+      {
+        id: "138.6 · EW 3/5",
+        date: "2027-03-24",
+        title: "Exam Window 3/5 · Dedicated Study & PBQs",
+        tasks: ["Dedicated Study Block · Core 2", "PBQ Practice Set · Core 2"],
+        evals: [],
+        res: ["PBQ Strategy Guide"],
+      },
+      {
+        id: "138.6 · EW 4/5",
+        date: "2027-03-25",
+        title: "Exam Window 4/5 · Final Review & Exam Scheduling",
+        tasks: ["Weak-Domain Review · Core 2", "Schedule Official 220-1202 Exam"],
+        evals: [],
+        res: ["Exam Day Checklist"],
+      },
+      {
+        id: "138.6 · EW 5/5",
+        date: "2027-03-26",
+        title: "Exam Window 5/5 · Official 220-1202 Exam & POC",
+        tasks: ["Official CompTIA A+ 220-1202 Exam", "POC 138.5.1"],
+        evals: ["Module 138 Credential"],
+        res: [],
+      },
+    ],
+  },
+  {
+    code: "909",
+    cat: "itsm_capstone",
+    platform: "Canvas · ServiceNow",
+    name: { es: "ITSM y ServiceNow", en: "ITSM and ServiceNow" },
+    lessons: [
+      {
+        id: "909.0–909.1",
+        date: "2027-03-29",
+        title: "Welcome to ServiceNow",
+        tasks: ["POC 909.1.1"],
+        evals: [],
+        res: ["ServiceNow Learner Guide", "VLINK 909.1.1", "VLINK 909.1.2", "VLINK 909.1.3"],
+      },
+      {
+        id: "909.2",
+        date: "2027-03-30",
+        title: "ITSM Fundamentals",
+        tasks: ["POC 909.2.1"],
+        evals: ["Module 909 Exit Feedback", "Module 909 Credential"],
+        res: ["VLINK 909.2.1", "VLINK 909.2.2", "VLINK 909.2.3", "VLINK 909.2.4", "VLINK 909.2.5", "VLINK 909.2.6", "VLINK 909.2.7"],
+      },
+    ],
+  },
+  {
+    code: "129",
+    cat: "itsm_capstone",
+    platform: "Canvas",
+    name: { es: "Capstone de IT Support + Graduación", en: "IT Support Capstone + Graduation" },
+    lessons: [
+      {
+        id: "129.0–129.1",
+        date: "2027-03-31",
+        title: "Capstone Kickoff & Technical Writing",
+        tasks: ["129.0 Capstone Kickoff", "129.1 Technical Writing Assignment"],
+        evals: [],
+        res: ["Capstone Rubric", "Technical Writing Style Guide"],
+      },
+      {
+        id: "129.2 · Build",
+        date: "2027-04-01",
+        title: "CAP 129.2.1 · Capstone Build",
+        tasks: ["CAP 129.2.1 · Capstone Build"],
+        evals: [],
+        res: ["Capstone Rubric"],
+      },
+      {
+        id: "129.2 · Submit",
+        date: "2027-04-02",
+        title: "Capstone Submission & Rehearsal",
+        tasks: ["Capstone Submission", "Presentation Rehearsal"],
+        evals: [],
+        res: ["Presentation Tips"],
+      },
+      {
+        id: "129.2 · Present",
+        date: "2027-04-05",
+        title: "Capstone Presentations & CompTIA A+ Make-ups",
+        tasks: ["Capstone Presentation", "CompTIA A+ Make-up Exams (if needed)"],
+        evals: ["Module 129 Exit Feedback", "Module 129 Credential"],
+        res: [],
+      },
+      {
+        id: "Graduation",
+        date: "2027-04-06",
+        grad: true,
+        title: "Graduation Day — Cohort 2026-NCR-11",
+        tasks: ["Graduation Ceremony 🎓"],
+        evals: [],
+        res: ["Graduation Day Logistics"],
+      },
+    ],
+  },
+];
+
+const PD_RAW = {
+  code: "PD",
+  cat: "pd",
+  platform: "Live Session",
+  name: { es: "Desarrollo Profesional (PD · 7 lunes)", en: "Professional Development (PD · 7 Mondays)" },
+  lessons: [
+    { id: "PD #1", date: "2026-12-14", title: "Uncovering Your Strengths & Personal Brand", tasks: ["Attend PD #1 Session", "Personal Brand Statement Draft"], evals: [], res: ["Strengths Assessment"] },
+    { id: "PD #2", date: "2027-01-04", title: "Effective Storytelling for Career Success", tasks: ["Attend PD #2 Session", "Career Story (STAR) Draft"], evals: [], res: ["STAR Method Guide"] },
+    { id: "PD #3", date: "2027-01-11", title: "Executive Presence & Professional Presentation", tasks: ["Attend PD #3 Session", "Elevator Pitch Practice"], evals: [], res: ["Executive Presence Checklist"] },
+    { id: "PD #4", date: "2027-01-25", title: "Mastering the Interview & Job Readiness Assessment (JRA)", tasks: ["Attend PD #4 Session"], evals: ["Job Readiness Assessment (JRA)"], res: ["Interview Question Bank"] },
+    { id: "PD #5", date: "2027-02-01", title: "Strategic Informational Interviews & Targeted Job Search", tasks: ["Attend PD #5 Session", "Target Employer List"], evals: [], res: ["Informational Interview Templates"] },
+    { id: "PD #6", date: "2027-02-08", title: "Navigating Workplace Dynamics & Effective Onboarding", tasks: ["Attend PD #6 Session", "30-60-90 Day Plan Draft"], evals: [], res: ["Workplace Dynamics Guide"] },
+    { id: "PD #7", date: "2027-02-22", title: "Resume, LinkedIn & Technical Mock Interviews (Final)", tasks: ["Attend PD #7 Session", "Final Resume Upload", "LinkedIn Profile Update"], evals: ["Technical Mock Interview"], res: ["Resume & LinkedIn Checklist"] },
+  ],
+};
+
+const prepGroup = (g) => ({
+  ...g,
+  lessons: g.lessons.map((l, order) => {
+    const tasks = l.tasks || [];
+    const evals = l.evals || [];
+    return {
+      ...l,
+      order,
+      tasks,
+      evals,
+      res: l.res || [],
+      items: [
+        ...tasks.map((label, i) => ({ id: `${g.code}|${l.id}|t${i}`, label, kind: "task" })),
+        ...evals.map((label, i) => ({ id: `${g.code}|${l.id}|e${i}`, label, kind: "eval" })),
+      ],
+    };
+  }),
+});
+
+const MODULES = MODULES_RAW.map(prepGroup);
+const PD_GROUP = prepGroup(PD_RAW);
+const ALL_GROUPS = [...MODULES, PD_GROUP];
+const MODULE_BY_CODE = {};
+ALL_GROUPS.forEach((m) => {
+  MODULE_BY_CODE[m.code] = m;
+});
+const ALL_ITEMS = ALL_GROUPS.flatMap((g) => g.lessons.flatMap((l) => l.items));
+
+const DEFAULT_DAYS_DONE = { "2026-12-07": true, "2026-12-08": true, "2026-12-09": true, "2026-12-10": true, "2026-12-11": true };
+/* Siguiente día lectivo (excluye feriados) estrictamente posterior a una fecha. */
+const nextClassDay = (iso) => SCHEDULE.map((r) => r[0]).find((d) => d > iso && !SCHEDULE_MAP[d].holiday) || null;
+
+/* Stickers de hitos + ✨ en HOY y 👀 en el siguiente día lectivo (dinámicos). */
+const milestoneStickersFor = (date, today, next) => [
+  ...(MILESTONE_STICKERS[date] || []),
+  ...(date === today ? ["✨"] : []),
+  ...(date === next ? ["👀"] : []),
+];
+
+
+/* =====================================================================
+   STICKERS
+   ===================================================================== */
+const MILESTONE_STICKERS = {
+  "2026-12-07": ["🏁 GO!"],
+  "2026-12-11": ["✅"],
+  "2027-02-12": ["🛡️"],
+  "2027-03-01": ["🚀"],
+  "2027-03-08": ["💯"],
+  "2027-03-12": ["💯"],
+  "2027-03-22": ["💯"],
+  "2027-03-26": ["💯"],
+  "2027-04-06": ["🎓", "🎉"],
+};
+const STICKER_PALETTE = ["🚀", "💯", "✅", "🔥", "🎯", "👀", "🧠", "🏆", "⭐"];
+const POSTIT_COLORS = ["#FEF08A", "#FBCFE8", "#BAE6FD", "#BBF7D0", "#FED7AA", "#E9D5FF"];
+
+/* =====================================================================
+   I18N
+   ===================================================================== */
+const T = {
+  es: {
+    org: "Per Scholas",
+    program: "AI Enabled IT Support",
+    title: "Calendario Instruccional y Seguimiento Curricular",
+    cohort: "Cohorte 2026-NCR-11",
+    range: "7 dic 2026 – 6 abr 2027 · Lunes a Viernes · 87 días hábiles",
+    exportIcs: "Exportar .ics",
+    print: "Imprimir / PDF",
+    kpiDays: "Días lectivos completados",
+    kpiDeliv: "Entregables / Labs completados",
+    kpiPD: "Sesiones PD",
+    kpiGrad: "Días para Graduación",
+    mondays: "lunes",
+    calendarDays: "días naturales",
+    schoolDaysLeft: "días lectivos restantes",
+    today: "HOY",
+    tomorrow: "MAÑANA",
+    nextClass: "PRÓXIMA CLASE",
+    learnerView: "Vista de Clase",
+    instructorMode: "Modo Instructor",
+    unlockTitle: "Modo Instructor",
+    pinTitle: "Acceso de instructor",
+    pinPrompt: "Ingresa el PIN de instructor para habilitar las herramientas de edición.",
+    pinPh: "PIN",
+    pinError: "PIN incorrecto. Inténtalo de nuevo.",
+    unlock: "Entrar",
+    lock: "Bloquear",
+    toastUnlocked: "Modo Instructor activado",
+    toastLocked: "Vista de Clase (solo lectura) activada",
+    publishConfig: "Publicar configuración",
+    publishTitle: "Configuración para publicar",
+    publishBody:
+      "Tus cambios de Modo Instructor se guardan solo en este navegador. Para que toda la clase los vea, copia este bloque, reemplaza la constante PUBLISHED_STATE al inicio del código y vuelve a publicar el Artifact. Las notas incluidas serán visibles para la clase.",
+    copy: "Copiar",
+    toastCopied: "Configuración copiada al portapapeles",
+    toastCopyFail: "No se pudo copiar automáticamente: selecciona el texto y cópialo",
+    instructorNotes: "Notas del instructor",
+    noSessionToday: "Sin sesión programada hoy",
+    noSessionHint: "Fin de semana, feriado o fuera del rango de la cohorte",
+    cohortFinished: "Cohorte finalizada",
+    cohortFinishedHint: "¡No quedan días lectivos por delante!",
+    autoCompleted: "Auto-completado por fecha",
+    autoShort: "Auto",
+    manualOverride: "Ajuste manual",
+    backToAuto: "Volver a modo automático",
+    toastBackToAuto: "Día devuelto al modo automático",
+    toastNewDay: "Nuevo día detectado: progreso actualizado",
+    openDay: "Abrir día",
+    tabCalendar: "Vista Calendario",
+    tabBoard: "Pizarra Visual",
+    tabExplorer: "Explorador de Módulos",
+    tabSummary: "Resumen y Ritmo",
+    searchPh: "Buscar módulo, lección, lab, GLAB, POC, quiz o fecha…",
+    allMonths: "Todos",
+    legend: "Leyenda",
+    clearFilters: "Limpiar filtros",
+    matches: "coincidencias",
+    deliverables: "entregables",
+    hasNotes: "Tiene notas",
+    noClass: "Sin clases ni PD",
+    boardHint: "Haz clic en un post-it para abrir el día.",
+    stickerHint: "Modo Sticker: elige un sticker y haz clic en un día para pegarlo o quitarlo.",
+    postitHint: "Modo Post-it: haz clic en cualquier celda para añadir una nota adhesiva.",
+    zoom: "Zoom",
+    stickerMode: "Modo Sticker",
+    addPostit: "+ Post-it",
+    showWeekends: "Con fines de semana",
+    compact: "Solo L–V",
+    year: "2026–2027",
+    modulesTitle: "15 módulos LMS",
+    assignments: "Asignaciones / Labs / POCs",
+    assessments: "Evaluaciones / Quizzes",
+    resources: "Recursos / VLINKs",
+    noneListed: "—",
+    reassign: "Reasignar fecha",
+    progress: "Progreso",
+    summaryTitle: "Resumen Curricular",
+    module: "Módulo",
+    daysPlanned: "Días",
+    dateRange: "Rango de fechas",
+    status: "Estado",
+    completed: "Completado",
+    inProgress: "En curso",
+    scheduled: "Programado",
+    holidayStatus: "Feriado",
+    view: "Ver",
+    holidaysRow: "Feriados oficiales (Winter Break, MLK, Presidents' Day)",
+    resetProgress: "Reiniciar progreso",
+    resetTitle: "¿Reiniciar todo el progreso?",
+    resetBody:
+      "Se borrarán los ajustes locales de este navegador (días, checkboxes, notas, stickers, post-its y fechas del Mod 154). Todo volverá a la configuración publicada y los días lectivos anteriores a hoy (y el Módulo 002) quedarán auto-completados.",
+    cancel: "Cancelar",
+    confirm: "Sí, reiniciar",
+    dayFocus: "Enfoque del día",
+    personalNotes: "Notas personales",
+    notesPh: "Escribe tus notas para este día (se guardan automáticamente)…",
+    prevDay: "Día anterior",
+    nextDay: "Día siguiente",
+    markComplete: "Marcar día completado",
+    dayCompleted: "Día completado",
+    close: "Cerrar",
+    boardPostits: "Post-its de la pizarra",
+    flexDay: "Día flexible / repaso",
+    toastLang: "Idioma cambiado a Español",
+    toastSticker: "Sticker pegado",
+    toastStickerRemoved: "Sticker quitado",
+    toastPostit: "Post-it añadido a la pizarra",
+    toastPostitRemoved: "Post-it eliminado",
+    toastReassign: "Lección del Mod 154 reasignada",
+    toastIcs: "Archivo .ics exportado",
+    toastIcsFail: "No se pudo descargar el .ics en esta vista previa",
+    toastReset: "Progreso reiniciado",
+    toastDayDone: "Día marcado como completado",
+    toastDayUndone: "Día marcado como pendiente",
+    postitTitle: "Nuevo post-it",
+    postitPh: "Escribe tu nota rápida…",
+    save: "Guardar",
+    pace: "Ritmo",
+    paceExpected: "Programados antes de hoy",
+    paceDone: "Completados",
+    onTrack: "Al día",
+    ahead: "Adelantado",
+    behind: "Atrasado",
+    byDays: "días",
+    weekLabel: "Semana",
+    lessons: "lecciones",
+    holidayBanner: "Feriado oficial",
+    graduation: "Graduación",
+    platform: "Plataforma",
+    footer: "Datos guardados localmente en este navegador · Sin backend",
+    dayOf: "Día",
+    of: "de",
+    open: "Abrir",
+  },
+  en: {
+    org: "Per Scholas",
+    program: "AI Enabled IT Support",
+    title: "Instructional Calendar & Curriculum Tracker",
+    cohort: "Cohort 2026-NCR-11",
+    range: "Dec 7, 2026 – Apr 6, 2027 · Monday to Friday · 87 business days",
+    exportIcs: "Export .ics",
+    print: "Print / PDF",
+    kpiDays: "Instructional days completed",
+    kpiDeliv: "Deliverables / Labs completed",
+    kpiPD: "PD Sessions",
+    kpiGrad: "Days to Graduation",
+    mondays: "Mondays",
+    calendarDays: "calendar days",
+    schoolDaysLeft: "instructional days left",
+    today: "TODAY",
+    tomorrow: "TOMORROW",
+    nextClass: "NEXT CLASS",
+    learnerView: "Learner View",
+    instructorMode: "Instructor Mode",
+    unlockTitle: "Instructor Mode",
+    pinTitle: "Instructor access",
+    pinPrompt: "Enter the instructor PIN to enable editing tools.",
+    pinPh: "PIN",
+    pinError: "Incorrect PIN. Please try again.",
+    unlock: "Unlock",
+    lock: "Lock",
+    toastUnlocked: "Instructor Mode enabled",
+    toastLocked: "Learner View (read-only) enabled",
+    publishConfig: "Publish setup",
+    publishTitle: "Setup to publish",
+    publishBody:
+      "Your Instructor Mode changes are saved only in this browser. For the whole class to see them, copy this block, replace the PUBLISHED_STATE constant at the top of the code and republish the Artifact. Any notes included will be visible to the class.",
+    copy: "Copy",
+    toastCopied: "Setup copied to clipboard",
+    toastCopyFail: "Couldn't copy automatically: select the text and copy it",
+    instructorNotes: "Instructor notes",
+    noSessionToday: "No session scheduled today",
+    noSessionHint: "Weekend, holiday or outside the cohort range",
+    cohortFinished: "Cohort completed",
+    cohortFinishedHint: "No instructional days left ahead!",
+    autoCompleted: "Auto-completed by date",
+    autoShort: "Auto",
+    manualOverride: "Manual override",
+    backToAuto: "Back to automatic mode",
+    toastBackToAuto: "Day returned to automatic mode",
+    toastNewDay: "New day detected: progress updated",
+    openDay: "Open day",
+    tabCalendar: "Calendar View",
+    tabBoard: "Visual Board",
+    tabExplorer: "Module Explorer",
+    tabSummary: "Summary & Pacing",
+    searchPh: "Search module, lesson, lab, GLAB, POC, quiz or date…",
+    allMonths: "All",
+    legend: "Legend",
+    clearFilters: "Clear filters",
+    matches: "matches",
+    deliverables: "deliverables",
+    hasNotes: "Has notes",
+    noClass: "No classes and no PD",
+    boardHint: "Click any sticky note to open the day.",
+    stickerHint: "Sticker Mode: pick a sticker and click a day to add or remove it.",
+    postitHint: "Post-it Mode: click any cell to add a sticky note.",
+    zoom: "Zoom",
+    stickerMode: "Sticker Mode",
+    addPostit: "+ Post-it",
+    showWeekends: "With weekends",
+    compact: "Mon–Fri only",
+    year: "2026–2027",
+    modulesTitle: "15 LMS modules",
+    assignments: "Assignments / Labs / POCs",
+    assessments: "Assessments / Quizzes",
+    resources: "Resources / VLINKs",
+    noneListed: "—",
+    reassign: "Reassign date",
+    progress: "Progress",
+    summaryTitle: "Curriculum Summary",
+    module: "Module",
+    daysPlanned: "Days",
+    dateRange: "Date range",
+    status: "Status",
+    completed: "Completed",
+    inProgress: "In progress",
+    scheduled: "Scheduled",
+    holidayStatus: "Holiday",
+    view: "View",
+    holidaysRow: "Official holidays (Winter Break, MLK, Presidents' Day)",
+    resetProgress: "Reset progress",
+    resetTitle: "Reset all progress?",
+    resetBody:
+      "Local changes in this browser (days, checkboxes, notes, stickers, post-its and Mod 154 dates) will be cleared. Everything returns to the published setup, and every instructional day before today (and Module 002) will be auto-completed.",
+    cancel: "Cancel",
+    confirm: "Yes, reset",
+    dayFocus: "Daily focus",
+    personalNotes: "Personal notes",
+    notesPh: "Write your notes for this day (auto-saved)…",
+    prevDay: "Previous day",
+    nextDay: "Next day",
+    markComplete: "Mark day complete",
+    dayCompleted: "Day completed",
+    close: "Close",
+    boardPostits: "Board post-its",
+    flexDay: "Flex / review day",
+    toastLang: "Language switched to English",
+    toastSticker: "Sticker added",
+    toastStickerRemoved: "Sticker removed",
+    toastPostit: "Post-it added to the board",
+    toastPostitRemoved: "Post-it removed",
+    toastReassign: "Mod 154 lesson reassigned",
+    toastIcs: ".ics file exported",
+    toastIcsFail: "Couldn't download the .ics in this preview",
+    toastReset: "Progress reset",
+    toastDayDone: "Day marked complete",
+    toastDayUndone: "Day marked pending",
+    postitTitle: "New post-it",
+    postitPh: "Write a quick note…",
+    save: "Save",
+    pace: "Pacing",
+    paceExpected: "Scheduled before today",
+    paceDone: "Completed",
+    onTrack: "On track",
+    ahead: "Ahead",
+    behind: "Behind",
+    byDays: "days",
+    weekLabel: "Week",
+    lessons: "lessons",
+    holidayBanner: "Official holiday",
+    graduation: "Graduation",
+    platform: "Platform",
+    footer: "Data saved locally in this browser · No backend",
+    dayOf: "Day",
+    of: "of",
+    open: "Open",
+  },
+};
+
+/* =====================================================================
+   ESTILOS DE IMPRESIÓN
+   ===================================================================== */
+const PRINT_CSS = `
+@media print {
+  .no-print { display: none !important; }
+  html, body { background: #ffffff !important; }
+  * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+  .print-grid-5 { display: grid !important; grid-template-columns: repeat(5, minmax(0, 1fr)) !important; gap: 4px !important; }
+  .print-break-avoid { break-inside: avoid !important; page-break-inside: avoid !important; }
+  .print-shadow-none { box-shadow: none !important; }
+  .print-dim-reset { opacity: 1 !important; }
+  @page { size: landscape; margin: 9mm; }
+}
+@keyframes toastIn { from { opacity: 0; transform: translateY(12px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+.toast-in { animation: toastIn .22s ease-out; }
+`;
+
+/* =====================================================================
+   COMPONENTES PEQUEÑOS
+   ===================================================================== */
+function ProgressBar({ value, color = "#2DD4BF", track = "rgba(148,163,184,.25)", height = 6 }) {
+  const v = Math.max(0, Math.min(100, value || 0));
+  return (
+    <div className="w-full rounded-full overflow-hidden" style={{ background: track, height }}>
+      <div className="h-full rounded-full transition-all duration-500" style={{ width: `${v}%`, background: color }} />
+    </div>
+  );
+}
+
+function CatBadge({ cat, lang, small }) {
+  const c = CATS[cat];
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full font-semibold ${small ? "px-1.5 py-0.5 text-[10px]" : "px-2 py-0.5 text-xs"}`}
+      style={{ background: c.note, color: "#1E293B", border: `1px solid ${c.strong}33` }}
+    >
+      <span className="w-1.5 h-1.5 rounded-full" style={{ background: c.strong }} />
+      {c[lang]}
+    </span>
+  );
+}
+
+function CheckRow({ item, checked, onToggle }) {
+  const canEdit = useContext(EditContext);
+  if (!canEdit) {
+    return (
+      <div className={`w-full flex items-start gap-2 rounded-lg px-2 py-1.5 ${checked ? "bg-emerald-50" : ""}`}>
+        {checked ? (
+          <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-emerald-600" />
+        ) : (
+          <span className="w-4 h-4 mt-0.5 shrink-0 flex items-center justify-center">
+            <span className="w-1.5 h-1.5 rounded-full bg-slate-300" />
+          </span>
+        )}
+        <span className={`text-sm leading-snug ${checked ? "text-slate-500" : "text-slate-700"}`}>{item.label}</span>
+      </div>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => onToggle(item.id)}
+      className={`w-full flex items-start gap-2 text-left rounded-lg px-2 py-1.5 transition-colors ${checked ? "bg-emerald-50" : "hover:bg-slate-50"}`}
+    >
+      {checked ? (
+        <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-emerald-600" />
+      ) : (
+        <Circle className="w-4 h-4 mt-0.5 shrink-0 text-slate-300" />
+      )}
+      <span className={`text-sm leading-snug ${checked ? "text-slate-400 line-through" : "text-slate-700"}`}>{item.label}</span>
+    </button>
+  );
+}
+
+/* =====================================================================
+   APP
+   ===================================================================== */
+function App() {
+  const [lang, setLang] = usePersistentState("lang", "es");
+  /* Sobrescrituras manuales: { [date]: true | false } y { [itemId]: true | false } */
+  const [localDayOverrides, setManualDayOverrides] = usePersistentState("manualDayOverrides", {});
+  const [localItemOverrides, setItemOverrides] = usePersistentState("itemOverrides", {});
+
+  /* Siempre inicia en Vista de Clase (solo lectura). No se guarda entre sesiones. */
+  const [isInstructorMode, setIsInstructorMode] = useState(false);
+  const [pinOpen, setPinOpen] = useState(false);
+  const [publishOpen, setPublishOpen] = useState(false);
+
+  /* Fecha real dinámica: se recalcula al volver a la pestaña, al enfocar la ventana y cada minuto */
+  const [todayISO, setTodayISO] = useState(getTodayISO);
+  const todayRef = useRef(todayISO);
+  const [localNotes, setNotes] = usePersistentState("notes", {});
+  const [localM154, setM154] = usePersistentState("m154", {});
+  const [localStickers, setStickers] = usePersistentState("stickers", {});
+  const [localPostits, setPostits] = usePersistentState("postits", {});
+
+  /* Estado efectivo:
+     • Vista de Clase → solo PUBLISHED_STATE (todos ven exactamente lo mismo).
+     • Modo Instructor → PUBLISHED_STATE + cambios locales del instructor (los locales tienen prioridad). */
+  const layer = useCallback((pub, local) => (isInstructorMode ? { ...pub, ...local } : { ...pub }), [isInstructorMode]);
+  const manualDayOverrides = useMemo(() => layer(PUBLISHED_STATE.manualDayOverrides, localDayOverrides), [layer, localDayOverrides]);
+  const itemOverrides = useMemo(() => layer(PUBLISHED_STATE.itemOverrides, localItemOverrides), [layer, localItemOverrides]);
+  const m154 = useMemo(() => layer(PUBLISHED_STATE.m154, localM154), [layer, localM154]);
+  const stickers = useMemo(() => {
+    const m = layer(PUBLISHED_STATE.stickers, localStickers);
+    Object.keys(m).forEach((k) => (!m[k] || !m[k].length) && delete m[k]);
+    return m;
+  }, [layer, localStickers]);
+  const postits = useMemo(() => {
+    const m = layer(PUBLISHED_STATE.postits, localPostits);
+    Object.keys(m).forEach((k) => (!m[k] || !m[k].length) && delete m[k]);
+    return m;
+  }, [layer, localPostits]);
+  const notes = useMemo(() => {
+    const m = layer(PUBLISHED_STATE.notes, localNotes);
+    Object.keys(m).forEach((k) => !m[k] && delete m[k]);
+    return m;
+  }, [layer, localNotes]);
+
+  const [tab, setTab] = useState("calendar");
+  const [openDate, setOpenDate] = useState(null);
+  const [toasts, setToasts] = useState([]);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const nextISO = useMemo(() => nextClassDay(todayISO), [todayISO]);
+  const [explorerMod, setExplorerMod] = useState(() => {
+    const ref = SCHEDULE_MAP[todayISO] && !SCHEDULE_MAP[todayISO].holiday ? todayISO : nextClassDay(getTodayISO());
+    const mod = ref && SCHEDULE_MAP[ref].mod;
+    return mod && MODULE_BY_CODE[mod] && mod !== "PD" ? mod : mod === "GRAD" ? "129" : "935";
+  });
+
+  const t = T[lang] || T.es;
+  const nextTag = nextISO && nextISO === addDaysKey(todayISO, 1) ? t.tomorrow : t.nextClass;
+  const L = useCallback((v) => (v == null ? "" : typeof v === "string" ? v : v[lang] || v.es), [lang]);
+
+  /* ---------- toasts ---------- */
+  const pushToast = useCallback((message, type = "success") => {
+    const id = `${Date.now()}-${Math.random()}`;
+    setToasts((prev) => [...prev.slice(-3), { id, message, type }]);
+    setTimeout(() => setToasts((prev) => prev.filter((x) => x.id !== id)), 2600);
+  }, []);
+
+  /* ---------- detección de cambio de día (visibilitychange / focus / cada minuto) ---------- */
+  useEffect(() => {
+    const refresh = () => {
+      const now = getTodayISO();
+      if (todayRef.current !== now) {
+        todayRef.current = now;
+        setTodayISO(now);
+        pushToast(`📅 ${(T[lang] || T.es).toastNewDay}`, "info");
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", refresh);
+    const timer = setInterval(refresh, 60000);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", refresh);
+      clearInterval(timer);
+    };
+  }, [pushToast, lang]);
+
+  /* ---------- lecciones por fecha (con reasignación Mod 154) ---------- */
+  const lessonDate = useCallback(
+    (mod, lesson) => (mod.code === "154" && m154[lesson.id] && M154_DATES.includes(m154[lesson.id]) ? m154[lesson.id] : lesson.date),
+    [m154]
+  );
+
+  const lessonsByDate = useMemo(() => {
+    const map = {};
+    ALL_GROUPS.forEach((mod) =>
+      mod.lessons.forEach((lesson) => {
+        const d = lessonDate(mod, lesson);
+        if (!map[d]) map[d] = [];
+        map[d].push({ mod, lesson });
+      })
+    );
+    Object.values(map).forEach((arr) => arr.sort((a, b) => (a.mod.code === b.mod.code ? a.lesson.order - b.lesson.order : 0)));
+    return map;
+  }, [lessonDate]);
+
+  const days = useMemo(
+    () =>
+      SCHEDULE.map(([date]) => {
+        const base = SCHEDULE_MAP[date];
+        const entries = lessonsByDate[date] || [];
+        let label = L(base.label);
+        if (base.cat === "mod154") {
+          const idx = M154_DATES.indexOf(date);
+          const codes = entries.map((e) => e.lesson.id).join(" · ");
+          label = `Mod 154 (${idx + 1}/5) ${codes || t.flexDay}`;
+        }
+        const items = entries.flatMap((e) => e.lesson.items);
+        const searchText = [
+          date,
+          fmtShort(date, lang),
+          fmtLong(date, lang),
+          fmtShort(date, lang === "es" ? "en" : "es"),
+          label,
+          CATS[base.cat][lang],
+          ...entries.map((e) => `mod ${e.mod.code} ${L(e.mod.name)} ${e.lesson.id} ${e.lesson.title}`),
+          ...items.map((i) => i.label),
+          ...entries.flatMap((e) => e.lesson.res),
+        ]
+          .join(" ")
+          .toLowerCase();
+        return { ...base, label, entries, items, searchText };
+      }),
+    [lessonsByDate, L, lang, t.flexDay]
+  );
+  const dayMap = useMemo(() => {
+    const m = {};
+    days.forEach((d) => (m[d.date] = d));
+    return m;
+  }, [days]);
+
+  /* ---------- regla de completado ----------
+     1) Si el usuario tocó el día (date in manualDayOverrides) → se respeta su valor (true | false).
+     2) Si no, es automático: true si es lectivo y date < todayISO (o pertenece al Mod 002 pre-completado);
+        false si es hoy o futuro. Los feriados nunca cuentan como completados. */
+  const autoDone = useCallback(
+    (date) => !!SCHEDULE_MAP[date] && !SCHEDULE_MAP[date].holiday && (date < todayISO || !!DEFAULT_DAYS_DONE[date]),
+    [todayISO]
+  );
+  const isDayDone = useCallback(
+    (date) => {
+      if (!SCHEDULE_MAP[date] || SCHEDULE_MAP[date].holiday) return false;
+      if (Object.prototype.hasOwnProperty.call(manualDayOverrides, date)) return !!manualDayOverrides[date];
+      return autoDone(date);
+    },
+    [manualDayOverrides, autoDone]
+  );
+
+  /* Mapas efectivos (mismo formato que usan las pestañas: { clave: true }) */
+  const daysDone = useMemo(() => {
+    const m = {};
+    ALL_DATES.forEach((d) => {
+      if (isDayDone(d)) m[d] = true;
+    });
+    return m;
+  }, [isDayDone]);
+
+  const autoDays = useMemo(() => {
+    const m = {};
+    ALL_DATES.forEach((d) => {
+      if (!Object.prototype.hasOwnProperty.call(manualDayOverrides, d) && autoDone(d)) m[d] = true;
+    });
+    return m;
+  }, [manualDayOverrides, autoDone]);
+
+  /* Un entregable sigue a su día salvo que el usuario lo haya marcado/desmarcado manualmente */
+  const checks = useMemo(() => {
+    const m = {};
+    days.forEach((d) =>
+      d.items.forEach((i) => {
+        const v = Object.prototype.hasOwnProperty.call(itemOverrides, i.id) ? itemOverrides[i.id] : !!daysDone[d.date];
+        if (v) m[i.id] = true;
+      })
+    );
+    return m;
+  }, [days, itemOverrides, daysDone]);
+
+  /* ---------- acciones ---------- */
+  const toggleCheck = useCallback(
+    (id) => {
+      if (!isInstructorMode) return;
+      setItemOverrides((prev) => ({ ...prev, [id]: !checks[id] }));
+    },
+    [setItemOverrides, checks, isInstructorMode]
+  );
+
+  const toggleDay = useCallback(
+    (date) => {
+      const info = dayMap[date];
+      if (!isInstructorMode || !info || info.holiday) return;
+      const willComplete = !isDayDone(date);
+      setManualDayOverrides((prev) => ({ ...prev, [date]: willComplete }));
+      /* Al cambiar el día manualmente, sus entregables vuelven a seguir al día */
+      if (info.items.length) {
+        setItemOverrides((prev) => {
+          const n = { ...prev };
+          info.items.forEach((i) => delete n[i.id]);
+          return n;
+        });
+      }
+      pushToast(willComplete ? t.toastDayDone : t.toastDayUndone, willComplete ? "success" : "info");
+    },
+    [dayMap, isDayDone, setManualDayOverrides, setItemOverrides, pushToast, t, isInstructorMode]
+  );
+
+  const resetDayToAuto = useCallback(
+    (date) => {
+      if (!isInstructorMode) return;
+      setManualDayOverrides((prev) => {
+        const n = { ...prev };
+        delete n[date];
+        return n;
+      });
+      pushToast(`🪄 ${t.toastBackToAuto}`, "info");
+    },
+    [setManualDayOverrides, pushToast, t, isInstructorMode]
+  );
+
+  const setNote = useCallback(
+    (date, text) => {
+      if (!isInstructorMode) return;
+      setNotes((prev) => {
+        const n = { ...prev };
+        if (text && text.length) n[date] = text;
+        else if (PUBLISHED_STATE.notes[date]) n[date] = ""; // borra también la nota publicada
+        else delete n[date];
+        return n;
+      });
+    },
+    [setNotes, isInstructorMode]
+  );
+
+  const toggleSticker = useCallback(
+    (date, emoji) => {
+      if (!isInstructorMode) return;
+      const current = stickers[date] || [];
+      const has = current.includes(emoji);
+      setStickers((prev) => {
+        const list = prev[date] || PUBLISHED_STATE.stickers[date] || [];
+        const next = list.includes(emoji) ? list.filter((e) => e !== emoji) : [...list, emoji];
+        const n = { ...prev };
+        if (next.length || PUBLISHED_STATE.stickers[date]) n[date] = next;
+        else delete n[date];
+        return n;
+      });
+      pushToast(`${emoji} ${has ? t.toastStickerRemoved : t.toastSticker} · ${fmtShort(date, lang)}`, has ? "info" : "success");
+    },
+    [stickers, setStickers, pushToast, t, lang, isInstructorMode]
+  );
+
+  const addPostit = useCallback(
+    (date, text, color) => {
+      if (!isInstructorMode) return;
+      setPostits((prev) => ({
+        ...prev,
+        [date]: [...(prev[date] || PUBLISHED_STATE.postits[date] || []), { id: `${Date.now()}`, text, color }],
+      }));
+      pushToast(`📝 ${t.toastPostit} · ${fmtShort(date, lang)}`);
+    },
+    [setPostits, pushToast, t, lang, isInstructorMode]
+  );
+
+  const removePostit = useCallback(
+    (date, id) => {
+      if (!isInstructorMode) return;
+      setPostits((prev) => {
+        const next = (prev[date] || PUBLISHED_STATE.postits[date] || []).filter((p) => p.id !== id);
+        const n = { ...prev };
+        if (next.length || PUBLISHED_STATE.postits[date]) n[date] = next;
+        else delete n[date];
+        return n;
+      });
+      pushToast(t.toastPostitRemoved, "info");
+    },
+    [setPostits, pushToast, t, isInstructorMode]
+  );
+
+  const reassign154 = useCallback(
+    (lesson, newDate) => {
+      if (!isInstructorMode) return;
+      setM154((prev) => {
+        const n = { ...prev };
+        if (newDate === lesson.date && !PUBLISHED_STATE.m154[lesson.id]) delete n[lesson.id];
+        else n[lesson.id] = newDate;
+        return n;
+      });
+      pushToast(`🛡️ ${t.toastReassign}: ${lesson.id} → ${fmtShort(newDate, lang)}`);
+    },
+    [setM154, pushToast, t, lang, isInstructorMode]
+  );
+
+  const changeLang = (l) => {
+    if (l === lang) return;
+    setLang(l);
+    pushToast(`🌐 ${T[l].toastLang}`, "info");
+  };
+
+  const doReset = () => {
+    if (!isInstructorMode) return;
+    setManualDayOverrides({});
+    setItemOverrides({});
+    setNotes({});
+    setM154({});
+    setStickers({});
+    setPostits({});
+    setConfirmReset(false);
+    pushToast(`↺ ${t.toastReset}`, "info");
+  };
+
+  /* ---------- Modo Instructor (PIN) ---------- */
+  const unlockInstructor = (pin) => {
+    if (String(pin).trim() === INSTRUCTOR_PIN) {
+      setIsInstructorMode(true);
+      setPinOpen(false);
+      pushToast(`🔓 ${t.toastUnlocked}`);
+      return true;
+    }
+    return false;
+  };
+  const lockInstructor = () => {
+    setIsInstructorMode(false);
+    setPublishOpen(false);
+    setConfirmReset(false);
+    pushToast(`🔒 ${t.toastLocked}`, "info");
+  };
+
+  /* Bloque listo para pegar en PUBLISHED_STATE (publicado + cambios locales del instructor) */
+  const publishSnippet = useMemo(() => {
+    const clean = (o, keepEmpty) => {
+      const m = {};
+      Object.keys(o)
+        .sort()
+        .forEach((k) => {
+          const v = o[k];
+          if (keepEmpty || (v !== "" && !(Array.isArray(v) && v.length === 0))) m[k] = v;
+        });
+      return m;
+    };
+    const merged = {
+      manualDayOverrides: clean({ ...PUBLISHED_STATE.manualDayOverrides, ...localDayOverrides }, true),
+      itemOverrides: clean({ ...PUBLISHED_STATE.itemOverrides, ...localItemOverrides }, true),
+      m154: clean({ ...PUBLISHED_STATE.m154, ...localM154 }, true),
+      stickers: clean({ ...PUBLISHED_STATE.stickers, ...localStickers }),
+      postits: clean({ ...PUBLISHED_STATE.postits, ...localPostits }),
+      notes: clean({ ...PUBLISHED_STATE.notes, ...localNotes }),
+    };
+    return `const PUBLISHED_STATE = ${JSON.stringify(merged, null, 2)};`;
+  }, [localDayOverrides, localItemOverrides, localM154, localStickers, localPostits, localNotes]);
+
+  const copySnippet = async () => {
+    try {
+      await navigator.clipboard.writeText(publishSnippet);
+      pushToast(`📋 ${t.toastCopied}`);
+    } catch (e) {
+      pushToast(t.toastCopyFail, "error");
+    }
+  };
+
+  /* ---------- exportación .ics ---------- */
+  const exportIcs = () => {
+    try {
+      const esc = (s) =>
+        String(s).replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+      const byteLen = (ch) => {
+        try {
+          return encodeURIComponent(ch).replace(/%[0-9A-F]{2}/gi, "x").length;
+        } catch (e) {
+          return 4;
+        }
+      };
+      const fold = (line) => {
+        const out = [];
+        let cur = "";
+        let bytes = 0;
+        for (const ch of line) {
+          const b = byteLen(ch);
+          const max = out.length === 0 ? 75 : 74;
+          if (bytes + b > max) {
+            out.push(cur);
+            cur = "";
+            bytes = 0;
+          }
+          cur += ch;
+          bytes += b;
+        }
+        out.push(cur);
+        return out.map((s, i) => (i === 0 ? s : ` ${s}`)).join("\r\n");
+      };
+      const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+      const lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        `PRODID:-//Per Scholas//Cohort 2026-NCR-11 Instructional Calendar//${lang.toUpperCase()}`,
+        "CALSCALE:GREGORIAN",
+        "METHOD:PUBLISH",
+        `X-WR-CALNAME:${esc(`Per Scholas · ${t.cohort} · ${t.program}`)}`,
+        "X-WR-TIMEZONE:America/New_York",
+      ];
+      days.forEach((d) => {
+        const descParts = [];
+        descParts.push(`${CATS[d.cat][lang]}`);
+        if (d.holiday) descParts.push(t.noClass);
+        d.entries.forEach((e) => {
+          descParts.push("");
+          descParts.push(`[${e.mod.code === "PD" ? "PD" : `Mod ${e.mod.code}`}] ${e.lesson.id} — ${e.lesson.title}`);
+          if (e.lesson.tasks.length) descParts.push(`${t.assignments}: ${e.lesson.tasks.join(" | ")}`);
+          if (e.lesson.evals.length) descParts.push(`${t.assessments}: ${e.lesson.evals.join(" | ")}`);
+          if (e.lesson.res.length) descParts.push(`${t.resources}: ${e.lesson.res.join(" | ")}`);
+        });
+        if (notes[d.date]) {
+          descParts.push("");
+          descParts.push(`${t.personalNotes}: ${notes[d.date]}`);
+        }
+        const summaryPrefix = d.date === todayISO ? `[${t.today}] ` : d.date === nextISO ? `[${nextTag}] ` : "";
+        lines.push(
+          "BEGIN:VEVENT",
+          `UID:${d.date.replace(/-/g, "")}-2026-ncr-11@perscholas-instructional-calendar`,
+          `DTSTAMP:${stamp}`,
+          `DTSTART;VALUE=DATE:${d.date.replace(/-/g, "")}`,
+          `DTEND;VALUE=DATE:${addDaysKey(d.date, 1).replace(/-/g, "")}`,
+          `SUMMARY:${esc(summaryPrefix + d.label)}`,
+          `DESCRIPTION:${esc(descParts.join("\n"))}`,
+          `CATEGORIES:${esc(CATS[d.cat][lang])}`,
+          "TRANSP:TRANSPARENT",
+          "END:VEVENT"
+        );
+      });
+      lines.push("END:VCALENDAR");
+      const content = lines.map(fold).join("\r\n") + "\r\n";
+      const blob = new Blob([content], { type: "text/calendar;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `PerScholas_2026-NCR-11_Calendar_${lang.toUpperCase()}.ics`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      pushToast(`📅 ${t.toastIcs} · ${days.length} ${lang === "es" ? "eventos" : "events"}`);
+    } catch (e) {
+      pushToast(t.toastIcsFail, "error");
+    }
+  };
+
+  const handlePrint = () => {
+    setTab("calendar");
+    setTimeout(() => {
+      try {
+        window.print();
+      } catch (e) {
+        /* noop */
+      }
+    }, 300);
+  };
+
+  /* ---------- KPIs ---------- */
+  const lectivoDays = days.filter((d) => !d.holiday);
+  const lectivosDone = lectivoDays.filter((d) => daysDone[d.date]).length;
+  const doneItems = ALL_ITEMS.filter((i) => checks[i.id]).length;
+  const pdDays = PD_GROUP.lessons.map((l) => l.date);
+  const pdDone = pdDays.filter((d) => daysDone[d]).length;
+  const daysToGrad = Math.max(0, diffDays(todayISO, GRADUATION));
+  const lectivosLeft = lectivoDays.filter((d) => d.date >= todayISO).length;
+
+  const openDay = useCallback((date) => setOpenDate(date), []);
+
+  /* ---------- teclado ---------- */
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === "Escape") {
+        setOpenDate(null);
+        setConfirmReset(false);
+        setPinOpen(false);
+        setPublishOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const tabs = [
+    { id: "calendar", label: t.tabCalendar, icon: CalendarDays },
+    { id: "board", label: t.tabBoard, icon: LayoutGrid },
+    { id: "explorer", label: t.tabExplorer, icon: BookOpen },
+    { id: "summary", label: t.tabSummary, icon: BarChart3 },
+  ];
+
+  const kpis = [
+    {
+      icon: CalendarDays,
+      label: t.kpiDays,
+      value: `${lectivosDone}`,
+      total: `/ ${lectivoDays.length}`,
+      pct: (lectivosDone / lectivoDays.length) * 100,
+      color: "#2DD4BF",
+    },
+    {
+      icon: ClipboardCheck,
+      label: t.kpiDeliv,
+      value: `${doneItems}`,
+      total: `/ ${ALL_ITEMS.length}`,
+      pct: (doneItems / ALL_ITEMS.length) * 100,
+      color: "#38BDF8",
+    },
+    {
+      icon: Users,
+      label: t.kpiPD,
+      value: `${pdDone}`,
+      total: `/ 7 ${t.mondays}`,
+      pct: (pdDone / 7) * 100,
+      color: "#FB923C",
+    },
+    {
+      icon: GraduationCap,
+      label: t.kpiGrad,
+      value: `${daysToGrad}`,
+      total: t.calendarDays,
+      sub: `${lectivosLeft} ${t.schoolDaysLeft}`,
+      pct: ((diffDays(COHORT_START, GRADUATION) - daysToGrad) / diffDays(COHORT_START, GRADUATION)) * 100,
+      color: "#F0ABFC",
+    },
+  ];
+
+  return (
+    <DateContext.Provider value={{ today: todayISO, next: nextISO }}>
+    <EditContext.Provider value={isInstructorMode}>
+    <div className="min-h-screen bg-slate-100 text-slate-800" style={{ fontFamily: "Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif" }}>
+      <style>{PRINT_CSS}</style>
+
+      {/* ================= CABECERA ================= */}
+      <header className="text-white print-break-avoid" style={{ background: "linear-gradient(135deg, #0F172A 0%, #0B2A4A 55%, #004B79 100%)" }}>
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-5 pb-6">
+          {/* Franja superior derecha: modo de vista + candado de instructor */}
+          <div className="no-print flex justify-end -mt-2 mb-2">
+              {isInstructorMode ? (
+                <div className="flex items-center gap-1 rounded-xl bg-amber-400/15 border border-amber-300/40 p-1">
+                  <span className="inline-flex items-center gap-1 px-2 text-xs font-black text-amber-300">
+                    <Unlock className="w-3.5 h-3.5" /> {t.instructorMode}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPublishOpen(true)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-white/10 hover:bg-white/20"
+                  >
+                    <Upload className="w-3.5 h-3.5" /> {t.publishConfig}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={lockInstructor}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-400 text-slate-900 hover:bg-amber-300"
+                  >
+                    <Lock className="w-3.5 h-3.5" /> {t.lock}
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-1">
+                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold text-slate-300 bg-white/5 border border-white/10">
+                    <Eye className="w-3.5 h-3.5" /> {t.learnerView}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPinOpen(true)}
+                    title={t.unlockTitle}
+                    aria-label={t.unlockTitle}
+                    className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
+                  >
+                    <Lock className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+          </div>
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 text-teal-300 text-xs font-bold tracking-widest uppercase">
+                <span className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-teal-400 text-slate-900 font-black">P</span>
+                {t.org} · {t.program}
+              </div>
+              <h1 className="mt-2 text-2xl sm:text-3xl font-extrabold tracking-tight">{t.title}</h1>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-slate-300">
+                <span className="px-2 py-0.5 rounded-full bg-white/10 border border-white/15 font-semibold text-white">{t.cohort}</span>
+                <span>{t.range}</span>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 no-print">
+              <div className="flex items-center rounded-xl bg-white/10 border border-white/15 p-1">
+                <Globe className="w-4 h-4 mx-1.5 text-teal-300" />
+                {["es", "en"].map((l) => (
+                  <button
+                    key={l}
+                    type="button"
+                    onClick={() => changeLang(l)}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-bold transition ${lang === l ? "bg-teal-400 text-slate-900" : "text-slate-200 hover:bg-white/10"}`}
+                  >
+                    {l.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={exportIcs}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-teal-400 hover:bg-teal-300 text-slate-900 text-sm font-bold shadow"
+              >
+                <Download className="w-4 h-4" /> {t.exportIcs}
+              </button>
+              <button
+                type="button"
+                onClick={handlePrint}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-sm font-semibold"
+              >
+                <Printer className="w-4 h-4" /> {t.print}
+              </button>
+            </div>
+          </div>
+
+          {/* KPIs */}
+          <div className="mt-5 grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {kpis.map((k) => {
+              const Icon = k.icon;
+              return (
+                <div key={k.label} className="rounded-2xl bg-white/[0.07] border border-white/10 p-3.5 backdrop-blur-sm print-break-avoid">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] uppercase tracking-wider text-slate-300 font-semibold">{k.label}</span>
+                    <Icon className="w-4 h-4" style={{ color: k.color }} />
+                  </div>
+                  <div className="mt-1.5 flex items-baseline gap-1.5">
+                    <span className="text-3xl font-extrabold">{k.value}</span>
+                    <span className="text-sm text-slate-300">{k.total}</span>
+                  </div>
+                  {k.sub && <div className="text-[11px] text-slate-400 -mt-0.5 mb-1">{k.sub}</div>}
+                  <div className="mt-2">
+                    <ProgressBar value={k.pct} color={k.color} track="rgba(255,255,255,.12)" />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* HOY / MAÑANA */}
+          <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-3">
+            {[
+              { key: "today", date: todayISO, tag: t.today, icon: Sun, accent: "#2DD4BF" },
+              { key: "next", date: nextISO, tag: nextTag, icon: Sunrise, accent: "#FACC15" },
+            ].map((b) => {
+              const d = b.date ? dayMap[b.date] : null;
+              const Icon = b.icon;
+              if (!d) {
+                const finished = b.key === "next";
+                return (
+                  <div key={b.key} className="flex items-center gap-3 rounded-2xl bg-white/90 text-slate-800 p-3 shadow-lg print-shadow-none print-break-avoid">
+                    <div className="w-12 h-12 rounded-xl flex flex-col items-center justify-center shrink-0 bg-slate-100">
+                      <Icon className="w-4 h-4 text-slate-500" />
+                      {b.date && <span className="text-sm font-black leading-none mt-0.5">{parseKey(b.date).getDate()}</span>}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] font-black tracking-widest px-1.5 py-0.5 rounded" style={{ background: b.accent, color: "#0F172A" }}>
+                          {b.tag}
+                        </span>
+                        {b.date && <span className="text-xs text-slate-500 truncate">{fmtLong(b.date, lang)}</span>}
+                      </div>
+                      <div className="font-bold text-sm mt-0.5">{finished ? t.cohortFinished : t.noSessionToday}</div>
+                      <div className="text-xs text-slate-500">{finished ? t.cohortFinishedHint : t.noSessionHint}</div>
+                    </div>
+                  </div>
+                );
+              }
+              return (
+                <div key={b.key} className="flex items-center gap-3 rounded-2xl bg-white text-slate-800 p-3 shadow-lg print-shadow-none print-break-avoid">
+                  <div className="w-12 h-12 rounded-xl flex flex-col items-center justify-center shrink-0" style={{ background: CATS[d.cat].note }}>
+                    <Icon className="w-4 h-4" style={{ color: CATS[d.cat].strong }} />
+                    <span className="text-sm font-black leading-none mt-0.5">{parseKey(b.date).getDate()}</span>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] font-black tracking-widest px-1.5 py-0.5 rounded" style={{ background: b.accent, color: "#0F172A" }}>
+                        {b.tag}
+                      </span>
+                      <span className="text-xs text-slate-500 truncate">{fmtLong(b.date, lang)}</span>
+                    </div>
+                    <div className="font-bold text-sm mt-0.5 truncate">{d.label}</div>
+                    <div className="text-xs text-slate-500 truncate">{d.entries.map((e) => e.lesson.title).join(" · ")}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openDay(b.date)}
+                    className="no-print shrink-0 inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-bold text-white"
+                    style={{ background: "#004B79" }}
+                  >
+                    {t.openDay} <ExternalLink className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </header>
+
+      {/* ================= PESTAÑAS ================= */}
+      <nav className="sticky top-0 z-30 bg-white/90 backdrop-blur border-b border-slate-200 no-print">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex gap-1 overflow-x-auto">
+          {tabs.map((tb) => {
+            const Icon = tb.icon;
+            const active = tab === tb.id;
+            return (
+              <button
+                key={tb.id}
+                type="button"
+                onClick={() => setTab(tb.id)}
+                className={`inline-flex items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 whitespace-nowrap transition ${
+                  active ? "border-teal-500 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                <Icon className={`w-4 h-4 ${active ? "text-teal-600" : ""}`} />
+                {tb.label}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-5">
+        {tab === "calendar" && (
+          <CalendarView
+            days={days}
+            dayMap={dayMap}
+            lang={lang}
+            t={t}
+            daysDone={daysDone}
+            checks={checks}
+            notes={notes}
+            stickers={stickers}
+            autoDays={autoDays}
+            toggleDay={toggleDay}
+            openDay={openDay}
+          />
+        )}
+        {tab === "board" && (
+          <BoardView
+            dayMap={dayMap}
+            lang={lang}
+            t={t}
+            daysDone={daysDone}
+            autoDays={autoDays}
+            stickers={stickers}
+            postits={postits}
+            toggleSticker={toggleSticker}
+            addPostit={addPostit}
+            removePostit={removePostit}
+            openDay={openDay}
+          />
+        )}
+        {tab === "explorer" && (
+          <ExplorerView
+            lang={lang}
+            t={t}
+            L={L}
+            checks={checks}
+            toggleCheck={toggleCheck}
+            lessonDate={lessonDate}
+            reassign154={reassign154}
+            openDay={openDay}
+            explorerMod={explorerMod}
+            setExplorerMod={setExplorerMod}
+          />
+        )}
+        {tab === "summary" && (
+          <SummaryView
+            lang={lang}
+            t={t}
+            L={L}
+            days={days}
+            checks={checks}
+            daysDone={daysDone}
+            lessonDate={lessonDate}
+            openExplorer={(code) => {
+              setExplorerMod(code);
+              setTab("explorer");
+            }}
+            openDay={openDay}
+            onReset={() => setConfirmReset(true)}
+          />
+        )}
+      </main>
+
+      <footer className="max-w-7xl mx-auto px-4 sm:px-6 pb-8 text-xs text-slate-400 flex flex-wrap justify-between gap-2">
+        <span>
+          {t.org} · {t.program} · {t.cohort}
+        </span>
+        <span className="no-print">{t.footer}</span>
+      </footer>
+
+      {/* ================= MODALES ================= */}
+      {openDate && dayMap[openDate] && (
+        <DayModal
+          day={dayMap[openDate]}
+          lang={lang}
+          t={t}
+          L={L}
+          checks={checks}
+          toggleCheck={toggleCheck}
+          done={!!daysDone[openDate]}
+          isAuto={!!autoDays[openDate]}
+          isManual={Object.prototype.hasOwnProperty.call(manualDayOverrides, openDate)}
+          resetDayToAuto={resetDayToAuto}
+          toggleDay={toggleDay}
+          note={notes[openDate] || ""}
+          setNote={setNote}
+          postits={postits[openDate] || []}
+          removePostit={removePostit}
+          stickers={[...milestoneStickersFor(openDate, todayISO, nextISO), ...(stickers[openDate] || [])]}
+          onClose={() => setOpenDate(null)}
+          onNav={(dir) => {
+            const idx = ALL_DATES.indexOf(openDate);
+            const next = ALL_DATES[idx + dir];
+            if (next) setOpenDate(next);
+          }}
+        />
+      )}
+
+      {confirmReset && isInstructorMode && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 no-print" onClick={() => setConfirmReset(false)}>
+          <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl p-6" onClick={(e) => e.stopPropagation()}>
+            <div className="w-12 h-12 rounded-full bg-rose-100 flex items-center justify-center">
+              <RotateCcw className="w-6 h-6 text-rose-600" />
+            </div>
+            <h3 className="mt-3 text-lg font-bold">{t.resetTitle}</h3>
+            <p className="mt-1 text-sm text-slate-600">{t.resetBody}</p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" onClick={() => setConfirmReset(false)} className="px-4 py-2 rounded-xl text-sm font-semibold bg-slate-100 hover:bg-slate-200">
+                {t.cancel}
+              </button>
+              <button type="button" onClick={doReset} className="px-4 py-2 rounded-xl text-sm font-bold text-white bg-rose-600 hover:bg-rose-700">
+                {t.confirm}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {pinOpen && <PinModal t={t} onSubmit={unlockInstructor} onClose={() => setPinOpen(false)} />}
+
+      {publishOpen && isInstructorMode && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 no-print" onClick={() => setPublishOpen(false)}>
+          <div className="w-full max-w-2xl rounded-2xl bg-white shadow-2xl p-5" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3">
+              <h3 className="text-lg font-bold flex items-center gap-2">
+                <Upload className="w-5 h-5 text-teal-600" /> {t.publishTitle}
+              </h3>
+              <button type="button" onClick={() => setPublishOpen(false)} className="p-1 rounded-lg hover:bg-slate-100" aria-label={t.close}>
+                <X className="w-5 h-5 text-slate-500" />
+              </button>
+            </div>
+            <p className="mt-1 text-sm text-slate-600">{t.publishBody}</p>
+            <textarea
+              readOnly
+              value={publishSnippet}
+              onFocus={(e) => e.target.select()}
+              rows={12}
+              className="mt-3 w-full rounded-xl border border-slate-200 bg-slate-950 text-teal-200 font-mono text-xs p-3"
+            />
+            <div className="mt-3 flex justify-end">
+              <button type="button" onClick={copySnippet} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold text-white" style={{ background: "#004B79" }}>
+                <Copy className="w-4 h-4" /> {t.copy}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= TOASTS ================= */}
+      <div className="fixed bottom-4 right-4 z-[60] flex flex-col gap-2 no-print">
+        {toasts.map((ts) => (
+          <div
+            key={ts.id}
+            className="toast-in flex items-center gap-2 px-4 py-2.5 rounded-xl shadow-xl text-sm font-semibold text-white"
+            style={{ background: ts.type === "error" ? "#E11D48" : ts.type === "info" ? "#0F172A" : "#004B79", borderLeft: "4px solid #2DD4BF" }}
+          >
+            {ts.type === "error" ? <X className="w-4 h-4" /> : <Sparkles className="w-4 h-4 text-teal-300" />}
+            {ts.message}
+          </div>
+        ))}
+      </div>
+    </div>
+    </EditContext.Provider>
+    </DateContext.Provider>
+  );
+}
+
+/* =====================================================================
+   MODAL DE PIN DE INSTRUCTOR
+   ===================================================================== */
+function PinModal({ t, onSubmit, onClose }) {
+  const [pin, setPin] = useState("");
+  const [error, setError] = useState(false);
+  const submit = (e) => {
+    e.preventDefault();
+    if (!onSubmit(pin)) {
+      setError(true);
+      setPin("");
+    }
+  };
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 no-print" onClick={onClose}>
+      <form onSubmit={submit} className="w-full max-w-xs rounded-2xl bg-white shadow-2xl p-5" onClick={(e) => e.stopPropagation()}>
+        <div className="w-11 h-11 rounded-full bg-slate-900 flex items-center justify-center">
+          <Lock className="w-5 h-5 text-teal-300" />
+        </div>
+        <h3 className="mt-3 text-lg font-bold">{t.pinTitle}</h3>
+        <p className="text-sm text-slate-600">{t.pinPrompt}</p>
+        <input
+          autoFocus
+          type="password"
+          inputMode="numeric"
+          autoComplete="off"
+          value={pin}
+          onChange={(e) => {
+            setPin(e.target.value);
+            setError(false);
+          }}
+          placeholder={t.pinPh}
+          className={`mt-3 w-full rounded-xl border px-3 py-2.5 text-center text-lg tracking-[0.4em] font-bold focus:outline-none focus:ring-2 ${
+            error ? "border-rose-400 focus:ring-rose-300" : "border-slate-200 focus:ring-teal-400"
+          }`}
+        />
+        {error && <div className="mt-1.5 text-xs font-semibold text-rose-600">{t.pinError}</div>}
+        <div className="mt-4 flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="px-3 py-2 rounded-xl text-sm font-semibold bg-slate-100 hover:bg-slate-200">
+            {t.cancel}
+          </button>
+          <button type="submit" className="px-4 py-2 rounded-xl text-sm font-bold text-slate-900 bg-teal-400 hover:bg-teal-300">
+            {t.unlock}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/* =====================================================================
+   PESTAÑA 1 — VISTA CALENDARIO (L–V)
+   ===================================================================== */
+const CAL_GRID_COLUMNS = "repeat(5, minmax(140px, 1fr))";
+
+function monthWeeks(y, m) {
+  const first = new Date(y, m, 1);
+  const last = new Date(y, m + 1, 0);
+  const cur = new Date(first);
+  cur.setDate(first.getDate() - ((first.getDay() + 6) % 7));
+  const weeks = [];
+  while (cur <= last) {
+    const week = [];
+    for (let i = 0; i < 7; i++) {
+      if (i < 5) week.push({ date: toKey(cur), inMonth: cur.getMonth() === m });
+      cur.setDate(cur.getDate() + 1);
+    }
+    if (week.some((c) => c.inMonth && SCHEDULE_MAP[c.date])) weeks.push(week);
+  }
+  return weeks;
+}
+
+function CalendarView({ days, dayMap, lang, t, daysDone, checks, notes, stickers, autoDays, toggleDay, openDay }) {
+  const [query, setQuery] = useState("");
+  const [month, setMonth] = useState("all");
+  const [activeCats, setActiveCats] = useState([]);
+
+  const q = query.trim().toLowerCase();
+  const matches = useCallback(
+    (d) => (activeCats.length === 0 || activeCats.includes(d.cat)) && (!q || d.searchText.includes(q)),
+    [activeCats, q]
+  );
+  const matchCount = days.filter(matches).length;
+  const filtering = q || activeCats.length > 0;
+  const months = month === "all" ? MONTHS : MONTHS.filter((m) => m.key === month);
+
+  const toggleCat = (c) => setActiveCats((prev) => (prev.includes(c) ? prev.filter((x) => x !== c) : [...prev, c]));
+
+  return (
+    <div>
+      {/* Barra de búsqueda y meses */}
+      <div className="no-print rounded-2xl bg-white border border-slate-200 p-3 shadow-sm">
+        <div className="flex flex-col lg:flex-row gap-3 lg:items-center">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t.searchPh}
+              className="w-full pl-9 pr-9 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm focus:outline-none focus:ring-2 focus:ring-teal-400 focus:bg-white"
+            />
+            {query && (
+              <button type="button" onClick={() => setQuery("")} className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded hover:bg-slate-200">
+                <X className="w-4 h-4 text-slate-500" />
+              </button>
+            )}
+          </div>
+          <div className="flex gap-1 overflow-x-auto">
+            {[{ key: "all" }, ...MONTHS].map((m) => (
+              <button
+                key={m.key}
+                type="button"
+                onClick={() => setMonth(m.key)}
+                className={`px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition ${
+                  month === m.key ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                }`}
+              >
+                {m.key === "all" ? t.allMonths : capitalize(new Date(m.y, m.m, 1).toLocaleDateString(lang === "es" ? "es-ES" : "en-US", { month: "short", year: "numeric" }))}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Leyenda interactiva */}
+        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+          <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-500 mr-1">
+            <Filter className="w-3.5 h-3.5" /> {t.legend}:
+          </span>
+          {CAT_ORDER.map((c) => {
+            const active = activeCats.includes(c);
+            const dim = activeCats.length > 0 && !active;
+            return (
+              <button
+                key={c}
+                type="button"
+                onClick={() => toggleCat(c)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border transition ${dim ? "opacity-40" : ""}`}
+                style={{
+                  background: active ? CATS[c].strong : CATS[c].soft,
+                  color: active ? "#fff" : "#334155",
+                  borderColor: active ? CATS[c].strong : `${CATS[c].strong}40`,
+                }}
+              >
+                <span className="w-2.5 h-2.5 rounded-sm" style={{ background: CATS[c].note, border: `1px solid ${CATS[c].strong}` }} />
+                {CATS[c][lang]}
+              </button>
+            );
+          })}
+          {filtering && (
+            <>
+              <span className="ml-auto text-xs text-slate-500">
+                <b className="text-slate-800">{matchCount}</b> {t.matches}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveCats([]);
+                  setQuery("");
+                }}
+                className="text-xs font-bold text-teal-700 hover:underline"
+              >
+                {t.clearFilters}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Meses */}
+      <div className="mt-4 space-y-6">
+        {months.map((m) => {
+          const weeks = monthWeeks(m.y, m.m);
+          return (
+            <section key={m.key} className="print-break-avoid">
+              <h2 className="flex items-center gap-2 text-lg font-extrabold text-slate-900 mb-2">
+                <span className="w-1.5 h-6 rounded-full bg-teal-400" />
+                {monthName(m.y, m.m, lang)}
+              </h2>
+              {/* Contenedor con scroll horizontal: la cuadrícula de 5 columnas nunca colapsa */}
+              <div className="overflow-x-auto pb-1">
+                <div style={{ minWidth: 5 * 140 + 4 * 8 }}>
+                  {/* Encabezado Lunes–Viernes (siempre visible) */}
+                  <div className="grid gap-2 mb-2 print-grid-5" style={{ gridTemplateColumns: CAL_GRID_COLUMNS }}>
+                    {WEEKDAYS_LONG[lang].map((w) => (
+                      <div
+                        key={w}
+                        className="rounded-lg bg-slate-800 text-white text-center text-xs font-bold uppercase tracking-wider py-1.5"
+                      >
+                        {w}
+                      </div>
+                    ))}
+                  </div>
+                  {/* Filas semanales: Lun = col 1 … Vie = col 5 */}
+                  <div className="space-y-2">
+                    {weeks.map((week, wi) => (
+                      <div key={wi} className="grid gap-2 print-grid-5" style={{ gridTemplateColumns: CAL_GRID_COLUMNS }}>
+                        {week.map((cell) => {
+                          const d = cell.inMonth ? dayMap[cell.date] : null;
+                          if (!d) {
+                            return (
+                              <div
+                                key={cell.date}
+                                className="rounded-xl border border-dashed border-slate-200 bg-slate-50 min-h-[120px] p-2.5"
+                              >
+                                {cell.inMonth && <span className="text-sm font-bold text-slate-300">{parseKey(cell.date).getDate()}</span>}
+                              </div>
+                            );
+                          }
+                          return (
+                            <DayCard
+                              key={cell.date}
+                              d={d}
+                              lang={lang}
+                              t={t}
+                              done={!!daysDone[d.date]}
+                              isAuto={!!autoDays[d.date]}
+                              doneItems={d.items.filter((i) => checks[i.id]).length}
+                              hasNote={!!notes[d.date]}
+                              userStickers={stickers[d.date] || []}
+                              dim={filtering && !matches(d)}
+                              toggleDay={toggleDay}
+                              openDay={openDay}
+                            />
+                          );
+                        })}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </section>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function DayCard({ d, lang, t, done, isAuto, doneItems, hasNote, userStickers, dim, toggleDay, openDay }) {
+  const { today: TODAY, next: TOMORROW } = useContext(DateContext);
+  const canEdit = useContext(EditContext);
+  const nextTag = TOMORROW && TOMORROW === addDaysKey(TODAY, 1) ? t.tomorrow : t.nextClass;
+  const c = CATS[d.cat];
+  const isToday = d.date === TODAY;
+  const isTomorrow = d.date === TOMORROW;
+  const dt = parseKey(d.date);
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={() => openDay(d.date)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") openDay(d.date);
+      }}
+      title={d.label}
+      className={`group relative rounded-xl border border-l-4 p-2.5 min-h-[120px] flex flex-col cursor-pointer transition hover:shadow-md hover:-translate-y-0.5 print-break-avoid print-shadow-none print-dim-reset ${
+        dim ? "opacity-25" : ""
+      } ${isToday ? "ring-2 ring-teal-400" : isTomorrow ? "ring-2 ring-yellow-400" : ""}`}
+      style={{ background: c.soft, borderColor: `${c.strong}33`, borderLeftColor: c.strong }}
+    >
+      {/* Fecha + badge */}
+      <div className="flex items-start justify-between gap-1">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+          <span className="text-xl font-black text-slate-900 leading-none">{dt.getDate()}</span>
+          <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold whitespace-nowrap" style={{ background: c.note, color: "#1E293B" }}>
+            {d.mod ? (d.mod === "PD" ? "PD" : d.mod === "GRAD" ? "🎓" : `Mod ${d.mod}`) : "🏖️"}
+          </span>
+          {isToday && <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-teal-400 text-slate-900">{t.today}</span>}
+          {isTomorrow && <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-yellow-300 text-slate-900">{nextTag}</span>}
+          {done && isAuto && (
+            <span
+              className="inline-flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-white/80 text-slate-500 border border-slate-200"
+              title={t.autoCompleted}
+            >
+              <Wand2 className="w-2.5 h-2.5" /> {t.autoShort}
+            </span>
+          )}
+        </div>
+        {!d.holiday && canEdit && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleDay(d.date);
+            }}
+            className="no-print p-0.5 -m-0.5 rounded-full hover:bg-white/70 shrink-0"
+            title={done && isAuto ? `${t.autoCompleted} · ${t.markComplete}` : t.markComplete}
+          >
+            {done ? <CheckCircle2 className="w-5 h-5 text-emerald-600" /> : <Circle className="w-5 h-5 text-slate-300 group-hover:text-slate-400" />}
+          </button>
+        )}
+        {!d.holiday && !canEdit && done && (
+          <span className="shrink-0" title={isAuto ? t.autoCompleted : t.dayCompleted}>
+            <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+          </span>
+        )}
+      </div>
+      {/* Título (2 líneas) */}
+      <div
+        className={`mt-2 text-[12.5px] leading-snug font-semibold ${d.holiday ? "text-slate-500" : "text-slate-800"} ${done ? "line-through decoration-emerald-500/60" : ""}`}
+        style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}
+      >
+        {d.label}
+      </div>
+      {/* Contador de tareas */}
+      <div className="mt-auto pt-1.5 flex items-center justify-between text-[11px] text-slate-500">
+        {d.items.length > 0 ? (
+          <span className={`inline-flex items-center gap-1 font-semibold ${doneItems === d.items.length ? "text-emerald-600" : ""}`}>
+            <ListChecks className="w-3.5 h-3.5" />
+            {doneItems}/{d.items.length}
+          </span>
+        ) : (
+          <span className="italic">{d.holiday ? t.noClass : ""}</span>
+        )}
+        <span className="flex items-center gap-1">
+          {userStickers.slice(0, 3).map((s) => (
+            <span key={s} className="text-sm leading-none">
+              {s}
+            </span>
+          ))}
+          {hasNote && <FileText className="w-3.5 h-3.5 text-amber-500" aria-label={t.hasNotes} />}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/* =====================================================================
+   PESTAÑA 2 — PIZARRA VISUAL ILUSTRATIVA (ESTILO MIRO)
+   ===================================================================== */
+function BoardView({ dayMap, lang, t, daysDone, autoDays, stickers, postits, toggleSticker, addPostit, removePostit, openDay }) {
+  const [zoom, setZoom] = useState(1);
+  const [showWeekends, setShowWeekends] = useState(true);
+  const [mode, setMode] = useState("view");
+  const [selectedSticker, setSelectedSticker] = useState("🚀");
+  const [postitDraft, setPostitDraft] = useState(null);
+  const canEdit = useContext(EditContext);
+  /* Al bloquear (Vista de Clase) se vuelve siempre al modo de consulta */
+  useEffect(() => {
+    if (!canEdit) {
+      setMode("view");
+      setPostitDraft(null);
+    }
+  }, [canEdit]);
+
+  const cell = Math.round(92 * zoom);
+  const rowH = Math.round(104 * zoom);
+  const leftW = Math.round(150 * zoom);
+  const cols = showWeekends ? 37 : 30;
+  const fs = (n) => `${(n * zoom).toFixed(1)}px`;
+
+  const colHeader = (col) => (showWeekends ? { name: WEEKDAYS[lang][col % 7], weekend: col % 7 >= 5 } : { name: WEEKDAYS[lang][col % 5], weekend: false });
+
+  const buildRow = (y, m) => {
+    const first = new Date(y, m, 1);
+    const offset = (first.getDay() + 6) % 7;
+    const total = new Date(y, m + 1, 0).getDate();
+    const cells = new Array(cols).fill(null);
+    for (let day = 1; day <= total; day++) {
+      const pos = offset + day - 1;
+      const wd = pos % 7;
+      let col;
+      if (showWeekends) col = pos;
+      else {
+        if (wd >= 5) continue;
+        col = Math.floor(pos / 7) * 5 + wd;
+      }
+      if (col < cols) cells[col] = { date: toKey(new Date(y, m, day)), day, weekend: wd >= 5 };
+    }
+    return cells;
+  };
+
+  const handleCellClick = (cellInfo) => {
+    if (!cellInfo) return;
+    const inCohort = !!dayMap[cellInfo.date];
+    if (mode === "sticker") {
+      toggleSticker(cellInfo.date, selectedSticker);
+      return;
+    }
+    if (mode === "postit") {
+      setPostitDraft({ date: cellInfo.date, text: "", color: POSTIT_COLORS[0] });
+      return;
+    }
+    if (inCohort) openDay(cellInfo.date);
+  };
+
+  const hint = mode === "sticker" ? t.stickerHint : mode === "postit" ? t.postitHint : t.boardHint;
+
+  return (
+    <div>
+      {/* Barra de herramientas */}
+      <div className="no-print rounded-2xl bg-white border border-slate-200 p-3 shadow-sm flex flex-wrap items-center gap-2">
+        <div className="flex items-center rounded-xl bg-slate-100 p-1">
+          <span className="text-xs font-bold text-slate-500 px-2">{t.zoom}</span>
+          {[0.75, 1, 1.25].map((z) => (
+            <button
+              key={z}
+              type="button"
+              onClick={() => setZoom(z)}
+              className={`px-2.5 py-1 rounded-lg text-xs font-bold ${zoom === z ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-white"}`}
+            >
+              {Math.round(z * 100)}%
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center rounded-xl bg-slate-100 p-1">
+          <button
+            type="button"
+            onClick={() => setShowWeekends(true)}
+            className={`px-2.5 py-1 rounded-lg text-xs font-bold ${showWeekends ? "bg-yellow-400 text-slate-900" : "text-slate-600 hover:bg-white"}`}
+          >
+            {t.showWeekends}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowWeekends(false)}
+            className={`px-2.5 py-1 rounded-lg text-xs font-bold ${!showWeekends ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-white"}`}
+          >
+            {t.compact}
+          </button>
+        </div>
+        {canEdit && (
+        <>
+        <button
+          type="button"
+          onClick={() => setMode(mode === "sticker" ? "view" : "sticker")}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border ${
+            mode === "sticker" ? "bg-violet-600 text-white border-violet-600" : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+          }`}
+        >
+          <Sparkles className="w-4 h-4" /> {t.stickerMode}
+        </button>
+        {mode === "sticker" && (
+          <div className="flex items-center gap-1 rounded-xl bg-violet-50 border border-violet-200 px-1.5 py-1">
+            {STICKER_PALETTE.map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => setSelectedSticker(s)}
+                className={`w-8 h-8 rounded-lg text-lg flex items-center justify-center transition ${
+                  selectedSticker === s ? "bg-white shadow ring-2 ring-violet-500 scale-110" : "hover:bg-white"
+                }`}
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+        )}
+        <button
+          type="button"
+          onClick={() => setMode(mode === "postit" ? "view" : "postit")}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border ${
+            mode === "postit" ? "bg-amber-400 text-slate-900 border-amber-400" : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+          }`}
+        >
+          <StickyNote className="w-4 h-4" /> {t.addPostit}
+        </button>
+        </>
+        )}
+        <span className="text-xs text-slate-500 ml-auto">{hint}</span>
+      </div>
+
+      {/* Lienzo */}
+      <div
+        className="mt-3 rounded-2xl border border-slate-300 shadow-inner overflow-auto"
+        style={{
+          maxHeight: "78vh",
+          backgroundColor: "#F8FAFC",
+          backgroundImage: "radial-gradient(#cbd5e1 1px, transparent 1px)",
+          backgroundSize: "18px 18px",
+          cursor: mode === "sticker" ? "crosshair" : mode === "postit" ? "copy" : "default",
+        }}
+      >
+        <div style={{ display: "grid", gridTemplateColumns: `${leftW}px repeat(${cols}, ${cell}px)`, width: "max-content" }}>
+          {/* Esquina */}
+          <div
+            className="flex flex-col items-start justify-center gap-1 px-2"
+            style={{ position: "sticky", top: 0, left: 0, zIndex: 30, background: "#23272F", height: Math.round(56 * zoom) }}
+          >
+            <span className="rounded-full bg-slate-950 text-white font-extrabold px-2 py-0.5 border border-white/20 whitespace-nowrap" style={{ fontSize: fs(10.5) }}>
+              {t.cohort}
+            </span>
+            <span className="rounded bg-yellow-400 text-slate-900 font-black px-1.5" style={{ fontSize: fs(10) }}>
+              {t.year}
+            </span>
+          </div>
+          {/* Encabezado días */}
+          {Array.from({ length: cols }).map((_, col) => {
+            const h = colHeader(col);
+            return (
+              <div
+                key={`h${col}`}
+                className="flex items-center justify-center font-bold border-b border-r border-slate-300"
+                style={{
+                  position: "sticky",
+                  top: 0,
+                  zIndex: 20,
+                  height: Math.round(56 * zoom),
+                  background: h.weekend ? "#FACC15" : "#ffffff",
+                  color: h.weekend ? "#1E293B" : "#475569",
+                  fontSize: fs(11),
+                }}
+              >
+                {h.name}
+              </div>
+            );
+          })}
+
+          {/* Filas por mes */}
+          {MONTHS.map((m) => {
+            const row = buildRow(m.y, m.m);
+            return (
+              <React.Fragment key={m.key}>
+                <div
+                  className="flex flex-col justify-center px-3 text-white border-b border-white/10"
+                  style={{ position: "sticky", left: 0, zIndex: 15, background: "#23272F", height: rowH }}
+                >
+                  <span className="font-extrabold leading-tight" style={{ fontSize: fs(14) }}>
+                    {capitalize(new Date(m.y, m.m, 1).toLocaleDateString(lang === "es" ? "es-ES" : "en-US", { month: "long" }))}
+                  </span>
+                  <span className="text-slate-400 font-semibold" style={{ fontSize: fs(11) }}>
+                    {m.y}
+                  </span>
+                </div>
+                {row.map((ci, col) => (
+                  <BoardCell
+                    key={`${m.key}-${col}`}
+                    ci={ci}
+                    col={col}
+                    zoom={zoom}
+                    rowH={rowH}
+                    fs={fs}
+                    lang={lang}
+                    t={t}
+                    day={ci ? dayMap[ci.date] : null}
+                    done={ci ? !!daysDone[ci.date] : false}
+                    isAuto={ci ? !!autoDays[ci.date] : false}
+                    userStickers={ci ? stickers[ci.date] || [] : []}
+                    cellPostits={ci ? postits[ci.date] || [] : []}
+                    mode={mode}
+                    onClick={() => handleCellClick(ci)}
+                    removePostit={removePostit}
+                  />
+                ))}
+              </React.Fragment>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Modal post-it */}
+      {postitDraft && canEdit && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 no-print" onClick={() => setPostitDraft(null)}>
+          <div
+            className="w-full max-w-sm rounded-sm p-5 shadow-2xl -rotate-1"
+            style={{ background: postitDraft.color }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-extrabold text-slate-900 flex items-center gap-2">
+                <StickyNote className="w-4 h-4" /> {t.postitTitle}
+              </h3>
+              <span className="text-xs font-bold text-slate-700">{fmtLong(postitDraft.date, lang)}</span>
+            </div>
+            <textarea
+              autoFocus
+              value={postitDraft.text}
+              onChange={(e) => setPostitDraft({ ...postitDraft, text: e.target.value.slice(0, 120) })}
+              placeholder={t.postitPh}
+              rows={4}
+              className="mt-3 w-full bg-white/60 rounded p-2 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-800/30"
+            />
+            <div className="mt-2 flex items-center gap-1.5">
+              {POSTIT_COLORS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setPostitDraft({ ...postitDraft, color: c })}
+                  className={`w-7 h-7 rounded shadow-sm border ${postitDraft.color === c ? "border-slate-900 scale-110" : "border-black/10"}`}
+                  style={{ background: c }}
+                />
+              ))}
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <button type="button" onClick={() => setPostitDraft(null)} className="px-3 py-1.5 rounded-lg text-sm font-semibold bg-white/70 hover:bg-white">
+                {t.cancel}
+              </button>
+              <button
+                type="button"
+                disabled={!postitDraft.text.trim()}
+                onClick={() => {
+                  addPostit(postitDraft.date, postitDraft.text.trim(), postitDraft.color);
+                  setPostitDraft(null);
+                }}
+                className="px-3 py-1.5 rounded-lg text-sm font-bold text-white bg-slate-900 disabled:opacity-40"
+              >
+                {t.save}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BoardCell({ ci, col, zoom, rowH, fs, lang, t, day, done, isAuto, userStickers, cellPostits, mode, onClick, removePostit }) {
+  const canEdit = useContext(EditContext);
+  const { today: TODAY, next: TOMORROW } = useContext(DateContext);
+  const baseStyle = { height: rowH, position: "relative" };
+  if (!ci) {
+    return <div className="border-r border-b border-slate-200/70" style={baseStyle} />;
+  }
+  const inCohort = !!day;
+  const clickable = inCohort || mode !== "view";
+  const milestone = milestoneStickersFor(ci.date, TODAY, TOMORROW);
+  const allStickers = [...milestone, ...userStickers];
+  const wbIndex = WINTER_BREAK_DATES.indexOf(ci.date);
+  const isToday = ci.date === TODAY;
+  const isTomorrow = ci.date === TOMORROW;
+
+  return (
+    <div
+      onClick={clickable ? onClick : undefined}
+      className={`border-r border-b border-slate-200/70 ${clickable ? "cursor-pointer" : ""}`}
+      style={{ ...baseStyle, background: ci.weekend ? "rgba(250,204,21,0.14)" : "transparent", padding: Math.round(5 * zoom) }}
+    >
+      {!inCohort && (
+        <span className="absolute font-bold text-slate-300" style={{ top: 4, left: 6, fontSize: fs(11) }}>
+          {ci.day}
+        </span>
+      )}
+
+      {inCohort && (
+        <div
+          className={`relative w-full h-full shadow-md transition-transform duration-200 hover:scale-105 hover:rotate-0 hover:shadow-xl hover:z-10 ${
+            col % 2 === 0 ? "-rotate-1" : "rotate-1"
+          } ${isToday ? "ring-2 ring-teal-500" : isTomorrow ? "ring-2 ring-yellow-500" : ""}`}
+          style={{
+            background: CATS[day.cat].note,
+            borderRadius: 2,
+            boxShadow: "0 4px 6px -1px rgba(15,23,42,.18), 0 2px 4px -2px rgba(15,23,42,.12), inset 0 -10px 14px -12px rgba(0,0,0,.18)",
+          }}
+        >
+          <span className="absolute font-black text-slate-700/70" style={{ top: Math.round(3 * zoom), left: Math.round(5 * zoom), fontSize: fs(10) }}>
+            {ci.day}
+          </span>
+          {wbIndex >= 0 ? (
+            <div className="w-full h-full flex flex-col items-center justify-center">
+              <span className="font-black text-lime-800 leading-none" style={{ fontSize: fs(WINTER_LETTERS[lang][wbIndex].length > 1 ? 24 : 34) }}>
+                {WINTER_LETTERS[lang][wbIndex]}
+              </span>
+              {ci.date === "2027-01-01" && (
+                <span className="font-bold text-lime-900/70" style={{ fontSize: fs(8) }}>
+                  🎆 {lang === "es" ? "Año Nuevo" : "New Year"}
+                </span>
+              )}
+            </div>
+          ) : (
+            <div className="w-full h-full flex items-center justify-center text-center" style={{ padding: `${Math.round(14 * zoom)}px ${Math.round(5 * zoom)}px ${Math.round(6 * zoom)}px` }}>
+              <span
+                className="font-extrabold text-slate-800 leading-tight"
+                style={{ fontSize: fs(9.5), display: "-webkit-box", WebkitLineClamp: 4, WebkitBoxOrient: "vertical", overflow: "hidden" }}
+              >
+                {day.label}
+              </span>
+            </div>
+          )}
+          {done && !day.holiday && (
+            <span title={isAuto ? t.autoCompleted : t.dayCompleted} className="absolute bg-emerald-600 text-white rounded-full flex items-center justify-center shadow" style={{ right: -4, bottom: -4, width: fs(16), height: fs(16), fontSize: fs(10) }}>
+              ✓
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Stickers */}
+      {allStickers.length > 0 && (
+        <div className="absolute flex gap-0.5 pointer-events-none" style={{ top: -Math.round(2 * zoom), right: -Math.round(4 * zoom), zIndex: 12 }}>
+          {allStickers.slice(0, 3).map((s, i) => (
+            <span
+              key={`${s}-${i}`}
+              className={`bg-white rounded-full shadow-md border border-slate-200 font-black whitespace-nowrap ${i % 2 ? "rotate-6" : "-rotate-6"}`}
+              style={{ fontSize: fs(s.length > 3 ? 9 : 14), padding: s.length > 3 ? `1px ${Math.round(4 * zoom)}px` : `0 ${Math.round(2 * zoom)}px` }}
+            >
+              {s}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {/* Post-its personalizados */}
+      {cellPostits.length > 0 && (
+        <div className="absolute group/pi" style={{ left: -Math.round(4 * zoom), bottom: -Math.round(6 * zoom), zIndex: 13 }}>
+          <div
+            className="relative shadow-lg rotate-3"
+            style={{ background: cellPostits[0].color, width: Math.round(58 * zoom), minHeight: Math.round(30 * zoom), padding: Math.round(3 * zoom), borderRadius: 2 }}
+            title={cellPostits.map((p) => p.text).join("\n")}
+          >
+            <span
+              className="block font-bold text-slate-800 leading-tight"
+              style={{ fontSize: fs(8), display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}
+            >
+              {cellPostits[0].text}
+            </span>
+            {cellPostits.length > 1 && (
+              <span className="absolute -top-2 -right-2 bg-slate-900 text-white rounded-full px-1 font-bold" style={{ fontSize: fs(8) }}>
+                +{cellPostits.length - 1}
+              </span>
+            )}
+            {canEdit && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                removePostit(ci.date, cellPostits[0].id);
+              }}
+              className="no-print absolute -top-2 -left-2 hidden group-hover/pi:flex items-center justify-center bg-rose-600 text-white rounded-full"
+              style={{ width: fs(15), height: fs(15) }}
+              aria-label="remove"
+            >
+              <X className="w-2.5 h-2.5" />
+            </button>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* =====================================================================
+   PESTAÑA 3 — EXPLORADOR DE MÓDULOS (15)
+   ===================================================================== */
+const moduleProgress = (mod, checks) => {
+  const items = mod.lessons.flatMap((l) => l.items);
+  if (!items.length) return 0;
+  return Math.round((items.filter((i) => checks[i.id]).length / items.length) * 100);
+};
+
+function ExplorerView({ lang, t, L, checks, toggleCheck, lessonDate, reassign154, openDay, explorerMod, setExplorerMod }) {
+  const canEdit = useContext(EditContext);
+  const mod = MODULE_BY_CODE[explorerMod] || MODULES[0];
+  const c = CATS[mod.cat];
+  const pct = moduleProgress(mod, checks);
+  const dates = mod.lessons.map((l) => lessonDate(mod, l)).sort();
+  const studyDays = new Set(mod.lessons.filter((l) => !l.grad).map((l) => lessonDate(mod, l))).size;
+
+  return (
+    <div>
+      {/* Barra LMS horizontal */}
+      <div className="no-print rounded-2xl bg-white border border-slate-200 p-2 shadow-sm">
+        <div className="flex items-center gap-2 px-2 pb-2 text-xs font-bold text-slate-500">
+          <Library className="w-4 h-4" /> {t.modulesTitle}
+        </div>
+        <div className="flex gap-2 overflow-x-auto pb-1">
+          {MODULES.map((m) => {
+            const p = moduleProgress(m, checks);
+            const active = m.code === mod.code;
+            return (
+              <button
+                key={m.code}
+                type="button"
+                onClick={() => setExplorerMod(m.code)}
+                className={`shrink-0 w-56 text-left rounded-xl p-3 border transition flex flex-col ${active ? "shadow-md" : "hover:bg-slate-50"}`}
+                style={{ borderColor: active ? CATS[m.cat].strong : "#E2E8F0", background: active ? CATS[m.cat].soft : "#fff" }}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-black" style={{ color: CATS[m.cat].strong }}>
+                    Mod {m.code}
+                  </span>
+                  <span className="text-[10px] font-bold text-slate-500">{p}%</span>
+                </div>
+                <div className="text-xs font-semibold text-slate-700 leading-snug mt-1 whitespace-normal break-words">{L(m.name)}</div>
+                <div className="text-[10px] text-slate-400 mt-1">{m.lessons.length} {t.lessons} · {m.lessons.reduce((n, l) => n + l.items.length, 0)} {t.deliverables}</div>
+                <div className="mt-auto pt-2">
+                  <ProgressBar value={p} color={CATS[m.cat].strong} height={4} />
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Encabezado módulo */}
+      <div className="mt-4 rounded-2xl p-4 border shadow-sm" style={{ background: c.soft, borderColor: `${c.strong}40` }}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-2xl font-black" style={{ color: c.strong }}>
+                Mod {mod.code}
+              </span>
+              <CatBadge cat={mod.cat} lang={lang} />
+            </div>
+            <h2 className="text-lg font-bold text-slate-900">{L(mod.name)}</h2>
+            <div className="text-xs text-slate-600 mt-0.5">
+              {t.platform}: <b>{mod.platform}</b> · {studyDays} {lang === "es" ? "días" : "days"}
+              {mod.code === "129" ? " + 🎓" : ""} · {fmtShort(dates[0], lang)} – {fmtShort(dates[dates.length - 1], lang)} · {mod.lessons.length} {t.lessons}
+            </div>
+          </div>
+          <div className="w-48">
+            <div className="flex justify-between text-xs font-bold text-slate-600 mb-1">
+              <span>{t.progress}</span>
+              <span>{pct}%</span>
+            </div>
+            <ProgressBar value={pct} color={c.strong} height={8} />
+          </div>
+        </div>
+      </div>
+
+      {/* Lecciones */}
+      <div className="mt-4 space-y-3">
+        {mod.lessons.map((lesson) => {
+          const d = lessonDate(mod, lesson);
+          const lessonDone = lesson.items.filter((i) => checks[i.id]).length;
+          const tasks = lesson.items.filter((i) => i.kind === "task");
+          const evals = lesson.items.filter((i) => i.kind === "eval");
+          return (
+            <div key={lesson.id} className="rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden print-break-avoid">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-slate-100" style={{ borderLeft: `5px solid ${c.strong}` }}>
+                <div className="min-w-0">
+                  <div className="text-xs font-black" style={{ color: c.strong }}>
+                    {lesson.id}
+                  </div>
+                  <div className="font-bold text-slate-900">{lesson.title}</div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {lesson.items.length > 0 && (
+                    <span className={`text-xs font-bold ${lessonDone === lesson.items.length ? "text-emerald-600" : "text-slate-500"}`}>
+                      {lessonDone}/{lesson.items.length}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => openDay(d)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white"
+                    style={{ background: "#004B79" }}
+                  >
+                    <CalendarDays className="w-3.5 h-3.5" />
+                    <span>{capitalize(fmt(d, lang, { weekday: "short", day: "numeric", month: "short" }))}</span>
+                  </button>
+                  {mod.code === "154" && canEdit && (
+                    <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-800 bg-teal-50 border border-teal-200 rounded-lg px-2 py-1">
+                      {t.reassign}:
+                      <select
+                        value={d}
+                        onChange={(e) => reassign154(lesson, e.target.value)}
+                        className="bg-white border border-teal-300 rounded px-1 py-0.5 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-teal-400"
+                      >
+                        {M154_DATES.map((md) => (
+                          <option key={md} value={md}>
+                            {capitalize(fmt(md, lang, { weekday: "short", day: "numeric", month: "short" }))}
+                            {md === lesson.date ? " ★" : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </div>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-0 md:divide-x divide-slate-100">
+                <div className="p-3">
+                  <div className="text-[11px] font-black uppercase tracking-wider text-slate-400 mb-1 flex items-center gap-1">
+                    <ClipboardCheck className="w-3.5 h-3.5" /> {t.assignments}
+                  </div>
+                  {tasks.length ? tasks.map((i) => <CheckRow key={i.id} item={i} checked={!!checks[i.id]} onToggle={toggleCheck} />) : <div className="text-sm text-slate-300 px-2">{t.noneListed}</div>}
+                </div>
+                <div className="p-3">
+                  <div className="text-[11px] font-black uppercase tracking-wider text-slate-400 mb-1 flex items-center gap-1">
+                    <Activity className="w-3.5 h-3.5" /> {t.assessments}
+                  </div>
+                  {evals.length ? evals.map((i) => <CheckRow key={i.id} item={i} checked={!!checks[i.id]} onToggle={toggleCheck} />) : <div className="text-sm text-slate-300 px-2">{t.noneListed}</div>}
+                </div>
+                <div className="p-3">
+                  <div className="text-[11px] font-black uppercase tracking-wider text-slate-400 mb-1 flex items-center gap-1">
+                    <Library className="w-3.5 h-3.5" /> {t.resources}
+                  </div>
+                  {lesson.res.length ? (
+                    <ul className="space-y-1">
+                      {lesson.res.map((r) => (
+                        <li key={r} className="flex items-start gap-2 text-sm text-slate-600 px-2 py-1">
+                          <ExternalLink className="w-3.5 h-3.5 mt-0.5 text-slate-400 shrink-0" />
+                          {r}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <div className="text-sm text-slate-300 px-2">{t.noneListed}</div>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/* =====================================================================
+   PESTAÑA 4 — RESUMEN CURRICULAR Y RITMO
+   ===================================================================== */
+function SummaryView({ lang, t, L, days, checks, daysDone, lessonDate, openExplorer, openDay, onReset }) {
+  const { today: TODAY } = useContext(DateContext);
+  const canEdit = useContext(EditContext);
+  const statusOf = (pct, start, end) => {
+    if (pct >= 100) return "completed";
+    if (pct > 0 || (TODAY >= start && TODAY <= end)) return "inProgress";
+    return "scheduled";
+  };
+  const statusStyle = {
+    completed: { bg: "#D1FAE5", fg: "#047857", label: t.completed },
+    inProgress: { bg: "#CCFBF1", fg: "#0F766E", label: t.inProgress },
+    scheduled: { bg: "#E2E8F0", fg: "#475569", label: t.scheduled },
+    holiday: { bg: "#ECFCCB", fg: "#4D7C0F", label: t.holidayStatus },
+  };
+
+  const rows = MODULES.map((m) => {
+    const dates = m.lessons.map((l) => lessonDate(m, l)).sort();
+    const studyDays = new Set(m.lessons.filter((l) => !l.grad).map((l) => lessonDate(m, l))).size;
+    const pct = moduleProgress(m, checks);
+    return {
+      key: m.code,
+      title: `Mod ${m.code}`,
+      name: L(m.name),
+      cat: m.cat,
+      days: m.code === "129" ? `${studyDays} + 🎓` : `${studyDays}`,
+      start: dates[0],
+      end: dates[dates.length - 1],
+      pct,
+      status: statusOf(pct, dates[0], dates[dates.length - 1]),
+      onView: () => openExplorer(m.code),
+    };
+  }).sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
+
+  const pdDates = PD_GROUP.lessons.map((l) => l.date);
+  const pdPct = Math.round((pdDates.filter((d) => daysDone[d]).length / pdDates.length) * 100);
+  const pdNext = pdDates.find((d) => !daysDone[d]) || pdDates[0];
+  rows.push({
+    key: "PD",
+    title: "PD",
+    name: L(PD_GROUP.name),
+    cat: "pd",
+    days: "7",
+    start: pdDates[0],
+    end: pdDates[pdDates.length - 1],
+    pct: pdPct,
+    status: statusOf(pdPct, pdDates[0], pdDates[pdDates.length - 1]),
+    onView: () => openDay(pdNext),
+  });
+  const holidays = days.filter((d) => d.holiday);
+  rows.push({
+    key: "HOL",
+    title: "🏖️",
+    name: t.holidaysRow,
+    cat: "break",
+    days: `${holidays.length}`,
+    start: holidays[0].date,
+    end: holidays[holidays.length - 1].date,
+    pct: null,
+    status: "holiday",
+    onView: null,
+  });
+
+  const lectivos = days.filter((d) => !d.holiday);
+  const expected = lectivos.filter((d) => d.date < TODAY).length;
+  const done = lectivos.filter((d) => daysDone[d.date]).length;
+  const delta = done - expected;
+  const paceLabel = delta === 0 ? t.onTrack : delta > 0 ? `${t.ahead} +${delta} ${t.byDays}` : `${t.behind} ${delta} ${t.byDays}`;
+  const paceColor = delta === 0 ? "#0F766E" : delta > 0 ? "#4338CA" : "#BE123C";
+
+  return (
+    <div className="space-y-4">
+      {/* Ritmo */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="rounded-2xl bg-white border border-slate-200 p-4 shadow-sm">
+          <div className="text-xs font-bold uppercase tracking-wider text-slate-400">{t.pace}</div>
+          <div className="text-2xl font-black mt-1" style={{ color: paceColor }}>
+            {paceLabel}
+          </div>
+          <div className="text-xs text-slate-500 mt-1">{fmtLong(TODAY, lang)}</div>
+        </div>
+        <div className="rounded-2xl bg-white border border-slate-200 p-4 shadow-sm">
+          <div className="text-xs font-bold uppercase tracking-wider text-slate-400">{t.paceExpected}</div>
+          <div className="text-2xl font-black mt-1 text-slate-900">
+            {expected} <span className="text-sm text-slate-400">/ {lectivos.length}</span>
+          </div>
+          <div className="mt-2">
+            <ProgressBar value={(expected / lectivos.length) * 100} color="#94A3B8" />
+          </div>
+        </div>
+        <div className="rounded-2xl bg-white border border-slate-200 p-4 shadow-sm">
+          <div className="text-xs font-bold uppercase tracking-wider text-slate-400">{t.paceDone}</div>
+          <div className="text-2xl font-black mt-1 text-slate-900">
+            {done} <span className="text-sm text-slate-400">/ {lectivos.length}</span>
+          </div>
+          <div className="mt-2">
+            <ProgressBar value={(done / lectivos.length) * 100} color="#2DD4BF" />
+          </div>
+        </div>
+      </div>
+
+      {/* Tabla */}
+      <div className="rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100">
+          <h2 className="font-extrabold text-slate-900 flex items-center gap-2">
+            <BarChart3 className="w-5 h-5 text-teal-600" /> {t.summaryTitle}
+          </h2>
+          {canEdit && (
+          <button
+            type="button"
+            onClick={onReset}
+            className="no-print inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100"
+          >
+            <RotateCcw className="w-3.5 h-3.5" /> {t.resetProgress}
+          </button>
+          )}
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-[11px] uppercase tracking-wider text-slate-400 bg-slate-50">
+                <th className="px-4 py-2 font-bold">{t.module}</th>
+                <th className="px-3 py-2 font-bold text-center">{t.daysPlanned}</th>
+                <th className="px-3 py-2 font-bold">{t.dateRange}</th>
+                <th className="px-3 py-2 font-bold w-48">{t.progress}</th>
+                <th className="px-3 py-2 font-bold">{t.status}</th>
+                <th className="px-3 py-2 font-bold no-print" />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => {
+                const st = statusStyle[r.status];
+                return (
+                  <tr key={r.key} className="border-t border-slate-100 hover:bg-slate-50/60">
+                    <td className="px-4 py-2.5">
+                      <div className="flex items-center gap-2">
+                        <span className="w-2.5 h-8 rounded-full shrink-0" style={{ background: CATS[r.cat].note, border: `1px solid ${CATS[r.cat].strong}` }} />
+                        <div className="min-w-0">
+                          <div className="font-black text-xs" style={{ color: CATS[r.cat].strong }}>
+                            {r.title}
+                          </div>
+                          <div className="font-semibold text-slate-800 leading-tight">{r.name}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-3 py-2.5 text-center font-bold text-slate-700">{r.days}</td>
+                    <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">
+                      {r.start === r.end ? fmtShort(r.start, lang) : `${fmtShort(r.start, lang)} – ${fmtShort(r.end, lang)}`}
+                    </td>
+                    <td className="px-3 py-2.5">
+                      {r.pct === null ? (
+                        <span className="text-xs text-slate-400">—</span>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <ProgressBar value={r.pct} color={CATS[r.cat].strong} />
+                          <span className="text-xs font-bold text-slate-600 w-9 text-right">{r.pct}%</span>
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <span className="inline-block px-2 py-0.5 rounded-full text-xs font-bold whitespace-nowrap" style={{ background: st.bg, color: st.fg }}>
+                        {st.label}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2.5 no-print text-right">
+                      {r.onView && (
+                        <button type="button" onClick={r.onView} className="inline-flex items-center gap-1 text-xs font-bold text-teal-700 hover:underline">
+                          {t.view} <ChevronRight className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* =====================================================================
+   MODAL DE DETALLES DEL DÍA
+   ===================================================================== */
+function DayModal({ day, lang, t, L, checks, toggleCheck, done, isAuto, isManual, resetDayToAuto, toggleDay, note, setNote, postits, removePostit, stickers, onClose, onNav }) {
+  const { today: TODAY, next: TOMORROW } = useContext(DateContext);
+  const nextTag = TOMORROW && TOMORROW === addDaysKey(TODAY, 1) ? t.tomorrow : t.nextClass;
+  const canEdit = useContext(EditContext);
+  const c = CATS[day.cat];
+  const idx = ALL_DATES.indexOf(day.date);
+  const isToday = day.date === TODAY;
+  const isTomorrow = day.date === TOMORROW;
+  const doneCount = day.items.filter((i) => checks[i.id]).length;
+  const week = Math.floor(idx / 5) + 1;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-slate-900/60 no-print" onClick={onClose}>
+      <div
+        className="w-full sm:max-w-3xl max-h-[92vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-white shadow-2xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Cabecera */}
+        <div className="px-5 pt-4 pb-3" style={{ background: c.soft, borderBottom: `4px solid ${c.strong}` }}>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <CatBadge cat={day.cat} lang={lang} />
+                <span className="text-[11px] font-bold text-slate-500">
+                  {t.weekLabel} {week} · {t.dayOf} {idx + 1} {t.of} {ALL_DATES.length}
+                </span>
+                {isToday && <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-teal-400 text-slate-900">{t.today}</span>}
+                {isTomorrow && <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-yellow-300 text-slate-900">{nextTag}</span>}
+                {!day.holiday && done && isAuto && (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-white text-slate-600 border border-slate-200" title={t.autoCompleted}>
+                    <Wand2 className="w-3 h-3" /> {t.autoCompleted}
+                  </span>
+                )}
+                {!day.holiday && isManual && (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-white text-indigo-700 border border-indigo-200">
+                    {t.manualOverride}
+                  </span>
+                )}
+                {stickers.map((s, i) => (
+                  <span key={`${s}-${i}`} className="text-base leading-none">
+                    {s}
+                  </span>
+                ))}
+              </div>
+              <div className="mt-1.5 text-sm font-semibold text-slate-500">{fmtLong(day.date, lang)}</div>
+              <h3 className="text-xl font-extrabold text-slate-900 leading-tight">{day.label}</h3>
+            </div>
+            <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/70" aria-label={t.close}>
+              <X className="w-5 h-5 text-slate-600" />
+            </button>
+          </div>
+        </div>
+
+        {/* Cuerpo */}
+        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+          {day.holiday ? (
+            <div className="rounded-xl bg-lime-50 border border-lime-200 p-4 text-lime-900">
+              <div className="font-extrabold">🏖️ {t.holidayBanner}</div>
+              <div className="text-sm">{t.noClass}</div>
+            </div>
+          ) : (
+            <>
+              <div>
+                <div className="text-[11px] font-black uppercase tracking-wider text-slate-400 mb-1.5">{t.dayFocus}</div>
+                {day.entries.length === 0 ? (
+                  <div className="text-sm text-slate-500 italic">{t.flexDay}</div>
+                ) : (
+                  <ul className="space-y-1">
+                    {day.entries.map((e) => (
+                      <li key={`${e.mod.code}-${e.lesson.id}`} className="flex items-start gap-2 text-sm">
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-black shrink-0 mt-0.5" style={{ background: CATS[e.mod.cat].note }}>
+                          {e.mod.code === "PD" ? "PD" : `Mod ${e.mod.code}`}
+                        </span>
+                        <span>
+                          <b className="text-slate-900">{e.lesson.id}</b> — <span className="text-slate-700">{e.lesson.title}</span>
+                          <span className="block text-xs text-slate-400">{L(e.mod.name)}</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              {day.items.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <ProgressBar value={(doneCount / day.items.length) * 100} color={c.strong} />
+                  <span className="text-xs font-bold text-slate-600 whitespace-nowrap">
+                    {doneCount}/{day.items.length} {t.deliverables}
+                  </span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <div className="text-[11px] font-black uppercase tracking-wider text-slate-400 mb-1 flex items-center gap-1">
+                    <ClipboardCheck className="w-3.5 h-3.5" /> {t.assignments}
+                  </div>
+                  {day.items.filter((i) => i.kind === "task").length ? (
+                    day.items.filter((i) => i.kind === "task").map((i) => <CheckRow key={i.id} item={i} checked={!!checks[i.id]} onToggle={toggleCheck} />)
+                  ) : (
+                    <div className="text-sm text-slate-300 px-2">{t.noneListed}</div>
+                  )}
+                </div>
+                <div>
+                  <div className="text-[11px] font-black uppercase tracking-wider text-slate-400 mb-1 flex items-center gap-1">
+                    <Activity className="w-3.5 h-3.5" /> {t.assessments}
+                  </div>
+                  {day.items.filter((i) => i.kind === "eval").length ? (
+                    day.items.filter((i) => i.kind === "eval").map((i) => <CheckRow key={i.id} item={i} checked={!!checks[i.id]} onToggle={toggleCheck} />)
+                  ) : (
+                    <div className="text-sm text-slate-300 px-2">{t.noneListed}</div>
+                  )}
+                </div>
+              </div>
+
+              {day.entries.some((e) => e.lesson.res.length) && (
+                <div>
+                  <div className="text-[11px] font-black uppercase tracking-wider text-slate-400 mb-1 flex items-center gap-1">
+                    <Library className="w-3.5 h-3.5" /> {t.resources}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {day.entries.flatMap((e) =>
+                      e.lesson.res.map((r) => (
+                        <span key={`${e.lesson.id}-${r}`} className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-xs font-semibold text-slate-600">
+                          <ExternalLink className="w-3 h-3" /> {r}
+                        </span>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+
+          {postits.length > 0 && (
+            <div>
+              <div className="text-[11px] font-black uppercase tracking-wider text-slate-400 mb-1.5 flex items-center gap-1">
+                <StickyNote className="w-3.5 h-3.5" /> {t.boardPostits}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {postits.map((p, i) => (
+                  <div key={p.id} className={`relative w-36 min-h-[64px] p-2 shadow-md text-xs font-bold text-slate-800 ${i % 2 ? "rotate-1" : "-rotate-1"}`} style={{ background: p.color }}>
+                    {p.text}
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={() => removePostit(day.date, p.id)}
+                        className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center shadow"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {canEdit ? (
+            <div>
+              <div className="text-[11px] font-black uppercase tracking-wider text-slate-400 mb-1 flex items-center gap-1">
+                <FileText className="w-3.5 h-3.5" /> {t.personalNotes}
+              </div>
+              <textarea
+                value={note}
+                onChange={(e) => setNote(day.date, e.target.value)}
+                placeholder={t.notesPh}
+                rows={3}
+                className="w-full rounded-xl border border-amber-200 bg-amber-50/60 p-3 text-sm focus:outline-none focus:ring-2 focus:ring-amber-300"
+              />
+            </div>
+          ) : (
+            note && (
+              <div>
+                <div className="text-[11px] font-black uppercase tracking-wider text-slate-400 mb-1 flex items-center gap-1">
+                  <FileText className="w-3.5 h-3.5" /> {t.instructorNotes}
+                </div>
+                <div className="w-full rounded-xl border border-amber-200 bg-amber-50/60 p-3 text-sm text-slate-700 whitespace-pre-wrap">{note}</div>
+              </div>
+            )
+          )}
+        </div>
+
+        {/* Pie */}
+        <div className="px-5 py-3 border-t border-slate-100 bg-slate-50 flex items-center justify-between gap-2">
+          <button
+            type="button"
+            disabled={idx <= 0}
+            onClick={() => onNav(-1)}
+            className="inline-flex items-center gap-1 px-3 py-2 rounded-xl text-sm font-semibold bg-white border border-slate-200 hover:bg-slate-100 disabled:opacity-40"
+          >
+            <ChevronLeft className="w-4 h-4" /> <span className="hidden sm:inline">{t.prevDay}</span>
+          </button>
+          {!day.holiday && !canEdit && done && (
+            <span
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold bg-emerald-50 text-emerald-700 border border-emerald-200"
+              title={isAuto ? t.autoCompleted : undefined}
+            >
+              <CheckCircle2 className="w-4 h-4" /> {t.dayCompleted}
+            </span>
+          )}
+          {!day.holiday && canEdit && (
+            <div className="flex flex-col items-center gap-1">
+            <button
+              type="button"
+              onClick={() => toggleDay(day.date)}
+              title={done && isAuto ? t.autoCompleted : undefined}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold ${
+                done ? "bg-emerald-600 text-white hover:bg-emerald-700" : "bg-white border-2 border-emerald-600 text-emerald-700 hover:bg-emerald-50"
+              }`}
+            >
+              {done ? <CheckCircle2 className="w-4 h-4" /> : <Circle className="w-4 h-4" />}
+              {done ? t.dayCompleted : t.markComplete}
+            </button>
+            {isManual && (
+              <button type="button" onClick={() => resetDayToAuto(day.date)} className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-slate-800 hover:underline">
+                <Undo2 className="w-3 h-3" /> {t.backToAuto}
+              </button>
+            )}
+            </div>
+          )}
+          <button
+            type="button"
+            disabled={idx >= ALL_DATES.length - 1}
+            onClick={() => onNav(1)}
+            className="inline-flex items-center gap-1 px-3 py-2 rounded-xl text-sm font-semibold bg-white border border-slate-200 hover:bg-slate-100 disabled:opacity-40"
+          >
+            <span className="hidden sm:inline">{t.nextDay}</span> <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+
+/* ===== Montaje ===== */
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+
+  </script>
+</body>
+</html>
