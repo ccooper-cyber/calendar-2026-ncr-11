@@ -92,12 +92,14 @@ const {
 const INSTRUCTOR_PIN = "2026";
 
 const PUBLISHED_STATE = {
-  manualDayOverrides: {}, // { "YYYY-MM-DD": true | false } → días marcados/desmarcados por el instructor
-  itemOverrides: {}, // { "mod|lesson|t0": true | false } → entregables marcados/desmarcados
-  m154: {}, // { "154.3–154.4": "2027-02-17" } → reasignaciones del Mod 154
-  stickers: {}, // { "YYYY-MM-DD": ["🔥", "🎯"] }
-  postits: {}, // { "YYYY-MM-DD": [{ id, text, color }] }
-  notes: {}, // { "YYYY-MM-DD": "Nota visible para la clase" }
+  "manualDayOverrides": {
+    "2026-12-14": true
+  },
+  "itemOverrides": {},
+  "m154": {},
+  "stickers": {},
+  "postits": {},
+  "notes": {}
 };
 
 /* =====================================================================
