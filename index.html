@@ -1559,7 +1559,7 @@ function CheckRow({ item, checked, onToggle }) {
    APP
    ===================================================================== */
 function App() {
-  const [lang, setLang] = usePersistentState("lang", "es");
+  const [lang, setLang] = usePersistentState("lang", "en");
   /* Sobrescrituras manuales: { [date]: true | false } y { [itemId]: true | false } */
   const [localDayOverrides, setManualDayOverrides] = usePersistentState("manualDayOverrides", {});
   const [localItemOverrides, setItemOverrides] = usePersistentState("itemOverrides", {});
